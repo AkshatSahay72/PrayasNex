@@ -272,7 +272,7 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
         await submitVoiceBlob(blob);
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
       setErrorMsg(null);
     } catch {
@@ -745,15 +745,35 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
               <button
                 onClick={isRecording ? stopRecording : startRecording}
                 disabled={evaluatingVoice}
-                className={`w-full py-2 px-3 rounded-md text-xs font-medium inline-flex items-center justify-center gap-2 ${
+                className={`w-full py-2 px-3 rounded-md text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60 ${
                   isRecording
                     ? 'bg-[#DC2626] text-white'
                     : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
                 }`}
               >
-                {isRecording ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                {isRecording ? 'Stop & Evaluate Recording' : 'Record Voice Explanation'}
+                {evaluatingVoice ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Transcribing with Whisper &amp; Evaluating...
+                  </>
+                ) : isRecording ? (
+                  <>
+                    <MicOff className="w-3.5 h-3.5" />
+                    Stop &amp; Submit Recording
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3.5 h-3.5" />
+                    Record Voice Explanation
+                  </>
+                )}
               </button>
+
+              {isRecording && (
+                <div className="p-2.5 rounded-md bg-[#1F1215] border border-[#5B2126] text-[#FCA5A5] text-xs">
+                  Listening... Speak your explanation, then click &quot;Stop &amp; Submit Recording&quot;.
+                </div>
+              )}
 
               <form onSubmit={submitTypedExplanation} className="space-y-2">
                 <textarea
@@ -769,27 +789,85 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
                   className="w-full py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] hover:border-[#3F3F46] text-xs text-[#FAFAFA] font-medium disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
                 >
                   {evaluatingVoice ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
-                  Evaluate Text Explanation
+                  Submit &amp; Evaluate Text
                 </button>
               </form>
 
               {voiceResult && (
-                <div className="p-3.5 rounded-md bg-[#0D0D0E] border border-[#27272A] space-y-2.5 text-xs tabular-nums">
+                <div className="p-4 rounded-md bg-[#0D0D0E] border border-[#27272A] space-y-3 text-xs tabular-nums">
+                  <div className="flex items-center justify-between border-b border-[#27272A] pb-2">
+                    <span className="font-semibold text-[#FAFAFA]">Evaluation &amp; Suggestions (+20 XP)</span>
+                    <span className="text-[11px] text-[#71717A]">
+                      Speech Conf: {Math.round(voiceResult.asr_confidence * 100)}%
+                    </span>
+                  </div>
+
+                  {voiceResult.transcript && (
+                    <div className="text-[#A1A1AA]">
+                      <span className="text-[#71717A]">Your answer: </span>
+                      &ldquo;{voiceResult.transcript}&rdquo;
+                    </div>
+                  )}
+
+                  {voiceResult.abstained && (
+                    <div className="p-2.5 rounded bg-[#1F1215] border border-[#5B2126] text-[#FCA5A5]">
+                      Speech confidence was too low for a fair grade. Your mastery was not penalized and this was flagged for teacher review.
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
+                    <div className="p-2.5 rounded bg-[#141416] border border-[#27272A]">
                       <div className="text-[11px] text-[#71717A]">Subject Mastery</div>
                       <div className="text-lg font-semibold text-[#FAFAFA]">
                         {Math.round(voiceResult.academic_score * 100)}%
                       </div>
                     </div>
-                    <div>
+                    <div className="p-2.5 rounded bg-[#141416] border border-[#27272A]">
                       <div className="text-[11px] text-[#71717A]">Communication Clarity</div>
                       <div className="text-lg font-semibold text-[#FAFAFA]">
                         {Math.round(voiceResult.communication_score * 100)}%
                       </div>
                     </div>
                   </div>
-                  <p className="text-[#A1A1AA]">{voiceResult.semantic_feedback}</p>
+
+                  <p className="text-[#FAFAFA]">{voiceResult.semantic_feedback}</p>
+
+                  {Object.keys(voiceResult.grammar_metrics || {}).length > 0 && (
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      {Object.entries(voiceResult.grammar_metrics).map(([k, v]) => (
+                        <div key={k} className="px-2 py-1 rounded bg-[#141416] border border-[#27272A] flex justify-between">
+                          <span className="capitalize text-[#71717A]">{k}</span>
+                          <span className="text-[#FAFAFA] font-medium">{Math.round(v * 100)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {voiceResult.grammar_errors && voiceResult.grammar_errors.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-[#27272A]">
+                      <div className="text-[11px] font-medium text-[#A1A1AA]">Communication Suggestions:</div>
+                      {voiceResult.grammar_errors.map((err, i) => (
+                        <div key={i} className="text-[11px] text-[#A1A1AA]">
+                          • {err.detail} — <span className="text-[#FAFAFA]">{err.suggestion}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-[#27272A]">
+                    <button
+                      onClick={() => onOpenConceptStudy(voiceResult.concept_id)}
+                      className="px-2.5 py-1 rounded bg-[#141416] border border-[#27272A] text-[#FAFAFA] hover:border-[#3F3F46]"
+                    >
+                      Read Study Notes
+                    </button>
+                    <button
+                      onClick={() => onStartTest(voiceResult.concept_id)}
+                      className="px-2.5 py-1 rounded bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+                    >
+                      Practice Quiz
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
