@@ -149,3 +149,37 @@ def get_student_dashboard(student_id: str, db: Session = Depends(get_db)):
         all_progress=all_progress_items,
         active_recommendation=recommendation
     )
+
+
+@router.get("/students/{student_id}/due-reviews")
+def get_due_reviews(student_id: str, db: Session = Depends(get_db)):
+    """Returns concepts due for spaced-repetition delayed retention review."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    rows = (
+        db.query(StudentConceptProgress)
+        .filter(StudentConceptProgress.student_id == student_id)
+        .all()
+    )
+    due = []
+    for p in rows:
+        is_due = False
+        if p.next_review_at is not None:
+            nr = p.next_review_at
+            if nr.tzinfo is None:
+                nr = nr.replace(tzinfo=timezone.utc)
+            is_due = nr <= now
+        elif p.attempts_count > 0 and p.status in ("weak", "needs_practice"):
+            is_due = True
+
+        if is_due:
+            c = db.query(Concept).filter(Concept.id == p.concept_id).first()
+            due.append({
+                "concept_id": p.concept_id,
+                "concept_name": c.name if c else p.concept_id,
+                "mastery": round(p.bkt_mastery if p.bkt_mastery is not None else p.mastery_score, 3),
+                "review_interval_days": p.review_interval_days or 1,
+                "next_review_at": p.next_review_at,
+                "status": p.status,
+            })
+    return due

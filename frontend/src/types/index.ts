@@ -154,3 +154,157 @@ export interface DiagnosticResult {
   summary_message: string;
 }
 
+export interface YouTubeSearchResult {
+  video_id: string;
+  title: string;
+  url: string;
+  duration_seconds: number;
+  channel: string;
+  thumbnail: string;
+}
+
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+  confidence: number;
+}
+
+export interface LectureSegment {
+  id: string;
+  concept_id: string;
+  concept_name: string;
+  prerequisite_concept_id?: string;
+  t_start: number;
+  t_end: number;
+  summary: string;
+  transcript_excerpt?: string;
+  key_formulas: string[];
+  supplementary_resources: { title: string; url: string; type: string }[];
+  is_expert_validated: boolean;
+}
+
+export interface LectureDetail {
+  id: string;
+  topic_id: string;
+  title: string;
+  youtube_video_id: string;
+  youtube_url: string;
+  duration_seconds: number;
+  is_whisper_transcribed: boolean;
+  transcript: TranscriptSegment[];
+  segments: LectureSegment[];
+}
+
+export interface RecommendedClip {
+  segment_id: string;
+  concept_id: string;
+  concept_name: string;
+  t_start: number;
+  t_end: number;
+  priority_score: number;
+  mastery: number;
+  status: string;
+  reason: string;
+  transcript_excerpt?: string;
+}
+
+export interface StudentPreferences {
+  student_id: string;
+  enable_in_lecture_quizzes: boolean;
+  enable_auto_pause_prereq: boolean;
+  enable_concept_highlighting: boolean;
+  enable_spoken_prompts: boolean;
+  enable_supplementary_exercises: boolean;
+  voice_consent_given: boolean;
+  prefer_typing_fallback: boolean;
+}
+
+export interface InterventionDecision {
+  student_id: string;
+  concept_id: string;
+  concept_name: string;
+  timestamp: number;
+  mastery_probability: number;
+  baseline_policy: string;
+  executed_action: string;
+  auto_pause_video: boolean;
+  reason: string;
+  prerequisite_gaps: {
+    concept_id: string;
+    concept_name: string;
+    weight: number;
+    mastery: number;
+    severity: number;
+  }[];
+  recommended_question?: {
+    question_id: string;
+    question_text: string;
+    difficulty: string;
+    options: OptionItem[];
+    information_gain: number;
+    learning_benefit: number;
+    interruption_cost: number;
+    utility_score: number;
+  } | null;
+}
+
+export interface VoiceEvaluationResult {
+  id: string;
+  student_id: string;
+  concept_id: string;
+  prompt_text: string;
+  transcript: string;
+  asr_confidence: number;
+  abstained: boolean;
+  needs_human_review: boolean;
+  academic_score: number;
+  communication_score: number;
+  grammar_metrics: Record<string, number>;
+  grammar_errors: { category: string; detail: string; suggestion: string }[];
+  semantic_feedback: string;
+  teacher_override_academic?: number | null;
+  teacher_notes?: string | null;
+  created_at?: string;
+}
+
+export interface MistakeItem {
+  id: string;
+  student_id: string;
+  concept_id: string;
+  concept_name: string;
+  question_id?: string | null;
+  question_text: string;
+  target_solution: string;
+  submitted_answer: string;
+  diagnostic_feedback: string;
+  source: string;
+  recurrence_count: number;
+  resolved: boolean;
+  created_at?: string;
+}
+
+export interface RetestItem {
+  id: string;
+  concept_id: string;
+  concept_name: string;
+  baseline_score: number;
+  new_score: number;
+  delta_score: number;
+  trigger_reason?: string;
+  created_at?: string;
+}
+
+export interface KnowledgeGraphData {
+  nodes: { id: string; name: string; topic_id: string; mastery: number; status: string }[];
+  edges: { id: string; source: string; target: string; weight: number; is_expert_validated: boolean; validated_by?: string }[];
+}
+
+export interface DynamicNotesBundle {
+  student_id: string;
+  is_fact_verified: boolean;
+  weak_notes: { title: string; note_type: string; markdown_content: string };
+  strong_notes: { title: string; note_type: string; markdown_content: string };
+  combined_notes: { title: string; note_type: string; markdown_content: string };
+}
+

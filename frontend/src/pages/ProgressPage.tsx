@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type { StudentDashboard } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import {
@@ -7,7 +8,6 @@ import {
   BookOpen,
   CheckSquare,
   Search,
-  TrendingUp,
   Filter
 } from 'lucide-react';
 
@@ -20,7 +20,10 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
   onSelectConcept,
   onStartTest
 }) => {
+  const { user } = useAuth();
+  const studentId = user?.id || 'demo-student-1';
   const [dashboard, setDashboard] = useState<StudentDashboard | null>(null);
+  const [mistakes, setMistakes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,9 +35,13 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
       try {
         setLoading(true);
         setError(null);
-        const data = await apiClient.getDashboard('demo-student-1');
+        const [data, mData] = await Promise.all([
+          apiClient.getDashboard(studentId),
+          apiClient.getMistakes(studentId).catch(() => []),
+        ]);
         if (isMounted) {
           setDashboard(data);
+          setMistakes(mData);
         }
       } catch (err: any) {
         if (isMounted) {
@@ -56,7 +63,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const data = await apiClient.getDashboard('demo-student-1');
+      const data = await apiClient.getDashboard(studentId);
       setDashboard(data);
     } catch (err: any) {
       setError(err.message || 'Failed to load progress data');
@@ -73,11 +80,11 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           <div className="h-4 w-96 bg-[#141a26] rounded-md" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="h-24 bg-[#121622] rounded-lg border border-[#1f2638]" />
-          <div className="h-24 bg-[#121622] rounded-lg border border-[#1f2638]" />
-          <div className="h-24 bg-[#121622] rounded-lg border border-[#1f2638]" />
+          <div className="h-24 bg-[#141416] rounded-lg border border-[#27272A]" />
+          <div className="h-24 bg-[#141416] rounded-lg border border-[#27272A]" />
+          <div className="h-24 bg-[#141416] rounded-lg border border-[#27272A]" />
         </div>
-        <div className="h-72 bg-[#121622] rounded-lg border border-[#1f2638]" />
+        <div className="h-72 bg-[#141416] rounded-lg border border-[#27272A]" />
       </div>
     );
   }
@@ -125,74 +132,61 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
   });
 
   return (
-    <div className="p-6 md:p-10 max-w-4xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-white tracking-tight">Student Concept Progress</h1>
-        <p className="text-xs text-[#7f8ba0] mt-1">
-          Quantitative mastery metrics, assessment attempts, and prerequisite status tracking.
-        </p>
-      </div>
-
-      {/* Summary Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-lg bg-[#11141c] border border-[#1f2638] flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-[#738096] uppercase tracking-wider">Overall mastery</div>
-            <div className="text-2xl font-bold text-white mt-1">{overallMastery}%</div>
-          </div>
-          <div className="w-10 h-10 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
-            <TrendingUp className="w-5 h-5" />
-          </div>
+    <div className="space-y-7">
+      <header className="border-b border-[#27272A] pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
+            Progress &amp; Mistakes
+          </p>
+          <h1 className="text-2xl font-semibold text-[#FAFAFA] mt-1">Concept Progress &amp; Mistake Bank</h1>
+          <p className="text-sm text-[#A1A1AA] mt-1 max-w-[65ch]">
+            Track mastery across concepts and resolve mistakes to earn Comeback XP.
+          </p>
         </div>
 
-        <div className="p-4 rounded-lg bg-[#11141c] border border-[#1f2638] flex items-center justify-between">
+        <div className="flex items-center gap-6 border border-[#27272A] rounded-lg bg-[#141416] px-5 py-3 tabular-nums">
           <div>
-            <div className="text-[11px] font-medium text-[#738096] uppercase tracking-wider">Total attempts</div>
-            <div className="text-2xl font-bold text-white mt-1">{dashboard.total_attempts}</div>
+            <div className="text-[11px] text-[#71717A] uppercase tracking-wider">Mastery</div>
+            <div className="text-lg font-semibold text-[#FAFAFA]">{overallMastery}%</div>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
-            <CheckSquare className="w-5 h-5" />
+          <div className="h-7 w-px bg-[#27272A]" />
+          <div>
+            <div className="text-[11px] text-[#71717A] uppercase tracking-wider">Attempts</div>
+            <div className="text-lg font-semibold text-[#FAFAFA]">{dashboard.total_attempts}</div>
+          </div>
+          <div className="h-7 w-px bg-[#27272A]" />
+          <div>
+            <div className="text-[11px] text-[#71717A] uppercase tracking-wider">Weak</div>
+            <div className="text-lg font-semibold text-[#FAFAFA]">{dashboard.weak_concepts.length}</div>
           </div>
         </div>
-
-        <div className="p-4 rounded-lg bg-[#11141c] border border-[#1f2638] flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-[#738096] uppercase tracking-wider">Concepts requiring practice</div>
-            <div className="text-2xl font-bold text-rose-300 mt-1">{dashboard.weak_concepts.length}</div>
-          </div>
-          <div className="w-10 h-10 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
+      </header>
 
       {/* Concept Progress Table with Search & Filter */}
-      <section className="space-y-4" aria-labelledby="performance-table-heading">
+      <section className="space-y-3" aria-labelledby="performance-table-heading">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 id="performance-table-heading" className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider">
-            Concept performance table ({filteredConcepts.length})
+          <h2 id="performance-table-heading" className="text-sm font-semibold text-[#FAFAFA]">
+            Concept Performance ({filteredConcepts.length})
           </h2>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {/* Search Input */}
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#556379] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#71717A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search concept or topic..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs bg-[#11151f] border border-[#222a3b] rounded-md text-white placeholder-[#556379] focus:outline-none focus:border-blue-500 w-48 sm:w-56"
+                className="pl-8 pr-3 py-1.5 text-xs bg-[#141416] border border-[#27272A] rounded-md text-[#FAFAFA] placeholder-[#71717A] focus:outline-none focus:border-[#2563EB] w-48 sm:w-56"
               />
             </div>
 
-            {/* Status Filter */}
             <div className="flex items-center gap-1.5">
-              <Filter className="w-3.5 h-3.5 text-[#556379]" />
+              <Filter className="w-3.5 h-3.5 text-[#71717A]" />
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="py-1.5 px-2.5 text-xs bg-[#11151f] border border-[#222a3b] rounded-md text-[#9caac0] focus:outline-none focus:border-blue-500"
+                className="py-1.5 px-2.5 text-xs bg-[#141416] border border-[#27272A] rounded-md text-[#FAFAFA] focus:outline-none focus:border-[#2563EB]"
               >
                 <option value="all">All Statuses</option>
                 <option value="weak">Weak</option>
@@ -204,7 +198,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           </div>
         </div>
 
-        <div className="border border-[#202738] rounded-lg overflow-x-auto bg-[#11141c]">
+        <div className="border border-[#202738] rounded-lg overflow-x-auto bg-[#141416]">
           <table className="w-full text-left text-xs min-w-[620px]">
             <thead className="bg-[#151a24] text-[#718096] uppercase text-[10px] tracking-wider border-b border-[#202738]">
               <tr>
@@ -278,7 +272,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
                       <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           onClick={() => onSelectConcept(prog.concept_id)}
-                          className="px-2.5 py-1 text-[11px] font-medium bg-[#191f2c] hover:bg-[#222a3b] text-[#9ba7ba] border border-[#283142] rounded-md transition-colors inline-flex items-center gap-1"
+                          className="px-2.5 py-1 text-[11px] font-medium bg-[#191f2c] hover:bg-[#27272A] text-[#9ba7ba] border border-[#283142] rounded-md transition-colors inline-flex items-center gap-1"
                         >
                           <BookOpen className="w-3 h-3" />
                           <span>Note</span>
@@ -298,6 +292,50 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Mistake Bank */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[#FAFAFA]">Mistake Bank</h2>
+          <span className="text-xs text-[#71717A] tabular-nums">{mistakes.length} active</span>
+        </div>
+        {mistakes.length === 0 ? (
+          <div className="p-5 rounded-lg bg-[#141416] border border-[#27272A] text-xs text-[#A1A1AA]">
+            No unresolved mistakes. Resolving mistakes on retests awards +25 Comeback XP.
+          </div>
+        ) : (
+          <div className="border border-[#27272A] rounded-lg bg-[#141416] divide-y divide-[#27272A]">
+            {mistakes.map((m) => (
+              <div key={m.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="space-y-1">
+                  <div className="font-medium text-[#FAFAFA]">
+                    {m.concept_name} <span className="text-[#71717A] tabular-nums">· {m.source} · x{m.recurrence_count}</span>
+                  </div>
+                  <div className="text-[#A1A1AA]">{m.question_text}</div>
+                  <div className="text-[#A1A1AA]">Feedback: {m.diagnostic_feedback}</div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => onStartTest(m.concept_id)}
+                    className="px-3 py-1.5 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-medium"
+                  >
+                    Retest
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await apiClient.resolveMistake(m.id);
+                      setMistakes((prev) => prev.filter((x) => x.id !== m.id));
+                    }}
+                    className="px-3 py-1.5 rounded-md bg-[#0D0D0E] border border-[#27272A] text-[#FAFAFA] hover:border-[#3F3F46]"
+                  >
+                    Resolve (+25 XP)
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

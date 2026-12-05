@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback } from 'react';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type { SubjectDetail, SecureQuestion, DiagnosticResult } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import {
@@ -26,6 +27,8 @@ export const LearnPage: React.FC<LearnPageProps> = ({
   onSelectConcept,
   onStartTest
 }) => {
+  const { user } = useAuth();
+  const studentId = user?.id || 'demo-student-1';
   const [subjects, setSubjects] = useState<SubjectDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +87,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const data = await apiClient.getSubjects('demo-student-1');
+      const data = await apiClient.getSubjects(studentId);
       setSubjects(data);
     } catch (err: any) {
       setError(err.message || 'Failed to load curriculum');
@@ -99,7 +102,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
       try {
         setLoading(true);
         setError(null);
-        const data = await apiClient.getSubjects('demo-student-1');
+        const data = await apiClient.getSubjects(studentId);
         if (isMounted) {
           setSubjects(data);
         }
@@ -359,7 +362,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
       }));
 
       const res = await apiClient.submitDiagnostic({
-        student_id: 'demo-student-1',
+        student_id: studentId,
         subject_id: activeDiagnosticSubject.id,
         answers: answersPayload,
       });
@@ -408,8 +411,8 @@ export const LearnPage: React.FC<LearnPageProps> = ({
           <div className="h-8 w-64 bg-[#182030] rounded" />
           <div className="h-8 w-44 bg-[#182030] rounded" />
         </div>
-        <div className="h-28 bg-[#121622] rounded-lg border border-[#1f2638]" />
-        <div className="h-44 bg-[#121622] rounded-lg border border-[#1f2638]" />
+        <div className="h-28 bg-[#141416] rounded-lg border border-[#27272A]" />
+        <div className="h-44 bg-[#141416] rounded-lg border border-[#27272A]" />
       </div>
     );
   }
@@ -451,10 +454,10 @@ export const LearnPage: React.FC<LearnPageProps> = ({
               resetForms();
               setActiveModal('ai_curriculum');
             }}
-            className="px-3.5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-md transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+            className="px-3.5 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md flex items-center gap-1.5 shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>AI Curriculum (Groq)</span>
+            <span>Generate Subject</span>
           </button>
 
           <button
@@ -462,10 +465,10 @@ export const LearnPage: React.FC<LearnPageProps> = ({
               resetForms();
               setActiveModal('subject');
             }}
-            className="px-3 py-2 text-xs font-medium bg-[#1c222e] hover:bg-[#262f40] text-[#a4b2c7] border border-[#2b3548] rounded-md transition-colors shrink-0 flex items-center gap-1"
+            className="px-3 py-2 text-xs font-medium bg-[#141416] hover:bg-[#1A1A1E] text-[#FAFAFA] border border-[#27272A] rounded-md shrink-0 flex items-center gap-1"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Manual Subject</span>
+            <span>Add Subject</span>
           </button>
         </div>
       </div>
@@ -496,7 +499,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
             placeholder="Search subjects, topics, or concepts..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs bg-[#11141c] border border-[#202738] rounded-lg text-white placeholder-[#556379] focus:outline-none focus:border-blue-500 transition-colors"
+            className="w-full pl-9 pr-4 py-2 text-xs bg-[#141416] border border-[#202738] rounded-lg text-white placeholder-[#556379] focus:outline-none focus:border-blue-500 transition-colors"
           />
         </div>
       )}
@@ -515,7 +518,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                 resetForms();
                 setActiveModal('ai_curriculum');
               }}
-              className="px-4 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-md flex items-center gap-1.5"
+              className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Generate Subject with Groq AI</span>
@@ -535,7 +538,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         filteredSubjects.map((subject) => (
           <div key={subject.id} className="space-y-6 bg-[#0f131a] p-4 sm:p-6 rounded-lg border border-[#1b212d]">
             {/* Subject Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#1f2533] gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#27272A] gap-3">
               <div>
                 <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
                   <span>{subject.name}</span>
@@ -548,11 +551,11 @@ export const LearnPage: React.FC<LearnPageProps> = ({
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 <button
                   onClick={() => startDiagnosticTest(subject.id, subject.name)}
-                  className="px-3 py-1.5 text-xs font-semibold bg-amber-950/70 hover:bg-amber-900/80 text-amber-200 border border-amber-700/60 rounded-md transition-colors flex items-center gap-1.5 shadow-xs"
+                  className="px-3 py-1.5 text-xs font-medium bg-[#141416] hover:bg-[#1A1A1E] text-[#FAFAFA] border border-[#27272A] rounded-md flex items-center gap-1.5"
                   title="Take baseline test to evaluate prior knowledge across all concepts"
                 >
-                  <Zap className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Baseline Diagnostic Test</span>
+                  <Zap className="w-3.5 h-3.5 text-[#2563EB]" />
+                  <span>Baseline Diagnostic</span>
                 </button>
 
                 <button
@@ -590,10 +593,10 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                           setSelectedTopicId(topic.id);
                           setActiveModal('ai_concept');
                         }}
-                        className="px-2 py-1 text-[11px] font-medium bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-800/60 rounded transition-colors flex items-center gap-1"
+                        className="px-2.5 py-1 text-[11px] font-medium bg-[#141416] hover:bg-[#1A1A1E] text-[#FAFAFA] border border-[#27272A] rounded flex items-center gap-1"
                       >
-                        <Sparkles className="w-3 h-3 text-indigo-400" />
-                        <span>AI Concept</span>
+                        <Sparkles className="w-3 h-3 text-[#2563EB]" />
+                        <span>Generate Concept</span>
                       </button>
 
                       <button
@@ -603,7 +606,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                           setConceptNote(`# ${topic.name}: New Concept\n\n## Overview\nCore pedagogical notes.\n\n## Key Mechanics\nFoundational rules and properties.\n\n## Practice\nTake assessment to confirm mastery.`);
                           setActiveModal('concept');
                         }}
-                        className="px-2 py-1 text-[11px] font-medium bg-[#141923] hover:bg-[#1f2636] text-[#8695ad] border border-[#222938] rounded transition-colors flex items-center gap-1"
+                        className="px-2 py-1 text-[11px] font-medium bg-[#141416] hover:bg-[#1f2636] text-[#8695ad] border border-[#222938] rounded transition-colors flex items-center gap-1"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Concept</span>
@@ -612,7 +615,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   </div>
 
                   {/* Concepts Container */}
-                  <div className="border border-[#202738] rounded-lg overflow-hidden bg-[#11141c] divide-y divide-[#1e2432]">
+                  <div className="border border-[#202738] rounded-lg overflow-hidden bg-[#141416] divide-y divide-[#1e2432]">
                     {topic.concepts.length === 0 ? (
                       <div className="p-4 text-center text-xs text-[#525d70]">
                         No concepts created under this topic yet.
@@ -672,7 +675,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                             </button>
                             <button
                               onClick={() => onSelectConcept(concept.id)}
-                              className="px-3 py-1.5 text-xs font-medium bg-[#191f2c] hover:bg-[#222a3b] text-[#9ba7ba] border border-[#283142] rounded-md transition-colors flex items-center gap-1"
+                              className="px-3 py-1.5 text-xs font-medium bg-[#191f2c] hover:bg-[#27272A] text-[#9ba7ba] border border-[#283142] rounded-md transition-colors flex items-center gap-1"
                             >
                               <BookOpen className="w-3.5 h-3.5" />
                               <span>Study</span>
@@ -706,7 +709,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
           onClick={() => setActiveDiagnosticSubject(null)}
         >
           <div
-            className="bg-[#11151f] border border-[#252f44] rounded-xl max-w-2xl w-full p-6 space-y-6 shadow-2xl my-8"
+            className="bg-[#141416] border border-[#252f44] rounded-xl max-w-2xl w-full p-6 space-y-6 shadow-2xl my-8"
             onClick={(e) => e.stopPropagation()}
           >
             {diagnosticLoading ? (
@@ -882,7 +885,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                               className={`w-full text-left p-3.5 rounded-lg text-xs transition-colors flex items-start gap-3 border ${
                                 isSelected
                                   ? 'bg-amber-950/40 border-amber-600 text-amber-100 font-medium'
-                                  : 'bg-[#0b0e14] border-[#202838] text-[#9eb0cc] hover:bg-[#151a24] hover:text-white'
+                                  : 'bg-[#0D0D0E] border-[#202838] text-[#9eb0cc] hover:bg-[#151a24] hover:text-white'
                               }`}
                             >
                               <span
@@ -968,7 +971,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
               <div>
                 <h3 id="modal-ai-curriculum-title" className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-indigo-400" />
+                  <Sparkles className="w-4 h-4 text-[#2563EB]" />
                   <span>AI Curriculum Generator (Groq)</span>
                 </h3>
                 <p className="text-[11px] text-[#717d91]">
@@ -1002,7 +1005,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={aiSubjectName}
                   onChange={(e) => setAiSubjectName(e.target.value)}
                   placeholder="e.g. Operating Systems, Distributed Systems, Compiler Design"
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
@@ -1016,7 +1019,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={aiSubjectDesc}
                   onChange={(e) => setAiSubjectDesc(e.target.value)}
                   placeholder="e.g. Focus on memory hierarchy, virtual memory, process scheduling, and concurrency."
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-indigo-500 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500 resize-none"
                 />
               </div>
 
@@ -1029,7 +1032,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                     id="ai-topic-count"
                     value={aiTopicCount}
                     onChange={(e) => setAiTopicCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-indigo-500"
+                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
                   >
                     <option value={2}>2 Topics</option>
                     <option value={3}>3 Topics</option>
@@ -1045,7 +1048,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                     id="ai-concept-count"
                     value={aiConceptCount}
                     onChange={(e) => setAiConceptCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-indigo-500"
+                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
                   >
                     <option value={2}>2 Concepts</option>
                     <option value={3}>3 Concepts</option>
@@ -1064,7 +1067,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                 <button
                   type="submit"
                   disabled={modalSubmitting || !aiSubjectName.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-md transition-colors flex items-center gap-1.5"
+                  className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white rounded-md transition-colors flex items-center gap-1.5"
                 >
                   {modalSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{modalSubmitting ? 'Generating with Groq LLM...' : 'Generate Full Curriculum'}</span>
@@ -1091,7 +1094,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
               <div>
                 <h3 id="modal-ai-concept-title" className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-indigo-400" />
+                  <Sparkles className="w-4 h-4 text-[#2563EB]" />
                   <span>AI Concept Generator (Groq)</span>
                 </h3>
                 <p className="text-[11px] text-[#717d91]">
@@ -1122,7 +1125,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   id="ai-target-topic"
                   value={selectedTopicId}
                   onChange={(e) => setSelectedTopicId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
                 >
                   {subjects.map((s) =>
                     s.topics.map((t) => (
@@ -1145,7 +1148,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={aiConceptHint}
                   onChange={(e) => setAiConceptHint(e.target.value)}
                   placeholder="e.g. Page Replacement Algorithms, LRU Cache, Semaphore Mutex"
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
@@ -1160,7 +1163,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                 <button
                   type="submit"
                   disabled={modalSubmitting || !aiConceptHint.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-md transition-colors flex items-center gap-1.5"
+                  className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white rounded-md transition-colors flex items-center gap-1.5"
                 >
                   {modalSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{modalSubmitting ? 'Generating with Groq...' : 'Generate Concept & MCQs'}</span>
@@ -1213,7 +1216,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={subjectName}
                   onChange={(e) => setSubjectName(e.target.value)}
                   placeholder="e.g. Distributed Systems"
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1227,7 +1230,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={subjectDescription}
                   onChange={(e) => setSubjectDescription(e.target.value)}
                   placeholder="e.g. Consensus protocols, replication, CAP theorem, and distributed storage."
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 
@@ -1291,7 +1294,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   id="manual-topic-sub"
                   value={selectedSubjectId}
                   onChange={(e) => setSelectedSubjectId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 >
                   {subjects.map((s) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
@@ -1310,7 +1313,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={topicName}
                   onChange={(e) => setTopicName(e.target.value)}
                   placeholder="e.g. Consensus Algorithms"
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1324,7 +1327,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={topicDescription}
                   onChange={(e) => setTopicDescription(e.target.value)}
                   placeholder="e.g. Paxos, Raft leader election, and log replication."
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 
@@ -1391,7 +1394,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={conceptName}
                   onChange={(e) => setConceptName(e.target.value)}
                   placeholder="e.g. Raft Leader Election"
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1405,7 +1408,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={conceptDescription}
                   onChange={(e) => setConceptDescription(e.target.value)}
                   placeholder="e.g. Randomized timers, heartbeats, and majority vote quorum."
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1417,7 +1420,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   id="manual-c-prereq"
                   value={conceptPrereqId}
                   onChange={(e) => setConceptPrereqId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 >
                   <option value="">None (Standalone concept)</option>
                   {allConcepts.map((c) => (
@@ -1435,7 +1438,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   rows={6}
                   value={conceptNote}
                   onChange={(e) => setConceptNote(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#0b0e14] border border-[#252f42] rounded-md text-[#d6deeb] focus:outline-none focus:border-blue-500 resize-none"
+                  className="w-full px-3 py-2 text-xs font-mono bg-[#0D0D0E] border border-[#27272A] rounded-md text-[#d6deeb] focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 
@@ -1504,7 +1507,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   id="q-target-c"
                   value={selectedConceptId}
                   onChange={(e) => setSelectedConceptId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                 >
                   {allConcepts.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
@@ -1523,7 +1526,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={qText}
                   onChange={(e) => setQText(e.target.value)}
                   placeholder="e.g. During Raft leader election, what condition must a candidate satisfy to win?"
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 
@@ -1544,7 +1547,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                         value={val}
                         onChange={(e) => setVal(e.target.value)}
                         placeholder={`Option ${letter} text`}
-                        className="flex-1 px-3 py-1.5 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                        className="flex-1 px-3 py-1.5 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                       />
                     </div>
                   );
@@ -1560,7 +1563,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                     id="q-correct-opt"
                     value={qCorrect}
                     onChange={(e) => setQCorrect(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500 font-bold"
+                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 font-bold"
                   >
                     <option value="A">Option A</option>
                     <option value="B">Option B</option>
@@ -1577,7 +1580,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                     id="q-difficulty-sel"
                     value={qDifficulty}
                     onChange={(e) => setQDifficulty(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
                   >
                     <option value="easy">Easy</option>
                     <option value="medium">Medium</option>
@@ -1597,7 +1600,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
                   value={qExplanation}
                   onChange={(e) => setQExplanation(e.target.value)}
                   placeholder="Explain why the chosen option is correct and why distractors are invalid."
-                  className="w-full px-3 py-2 text-xs bg-[#0b0e14] border border-[#252f42] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 

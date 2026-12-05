@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback } from 'react';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type { SecureQuestion, AssessmentSubmissionResult } from '../types';
 import { AlertCircle, ArrowLeft, ArrowRight, HelpCircle, Loader2 } from 'lucide-react';
 
@@ -14,6 +15,8 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
   onCancel,
   onComplete
 }) => {
+  const { user } = useAuth();
+  const studentId = user?.id || 'demo-student-1';
   const [questions, setQuestions] = useState<SecureQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
@@ -96,7 +99,7 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
       }));
 
       const result = await apiClient.submitAssessment({
-        student_id: 'demo-student-1',
+        student_id: studentId,
         concept_id: conceptId,
         answers: answersPayload
       });
@@ -123,10 +126,10 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
         <div className="h-4 w-48 bg-[#182030] rounded" />
         <div className="h-10 w-full bg-[#141a26] rounded-md" />
         <div className="space-y-3 pt-4">
-          <div className="h-14 bg-[#11151f] rounded-lg border border-[#1f2638]" />
-          <div className="h-14 bg-[#11151f] rounded-lg border border-[#1f2638]" />
-          <div className="h-14 bg-[#11151f] rounded-lg border border-[#1f2638]" />
-          <div className="h-14 bg-[#11151f] rounded-lg border border-[#1f2638]" />
+          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
+          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
+          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
+          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
         </div>
       </div>
     );
@@ -215,7 +218,7 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
                 className={`w-full text-left p-4 rounded-lg border text-sm transition-all flex items-start gap-3.5 focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   isSelected
                     ? 'bg-[#152033] border-blue-500 text-white font-medium shadow-md shadow-blue-500/10'
-                    : 'bg-[#11141c] border-[#222938] text-[#c0c9d7] hover:bg-[#151a24] hover:border-[#2e374a]'
+                    : 'bg-[#141416] border-[#222938] text-[#c0c9d7] hover:bg-[#151a24] hover:border-[#2e374a]'
                 }`}
               >
                 <span
@@ -240,7 +243,7 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
       </div>
 
       {/* Navigation Footer */}
-      <div className="pt-6 border-t border-[#1f2533] flex items-center justify-between gap-4">
+      <div className="pt-6 border-t border-[#27272A] flex items-center justify-between gap-4">
         <button
           onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
           disabled={currentIndex === 0}
@@ -287,7 +290,7 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
           aria-modal="true"
           aria-labelledby="unanswered-modal-title"
         >
-          <div className="bg-[#121622] border border-[#252f44] rounded-lg max-w-sm w-full p-5 space-y-4 shadow-xl">
+          <div className="bg-[#141416] border border-[#252f44] rounded-lg max-w-sm w-full p-5 space-y-4 shadow-xl">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
                 <HelpCircle className="w-5 h-5" />

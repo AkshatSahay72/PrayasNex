@@ -1,6 +1,7 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import ReactMarkdown from 'react-markdown';
+﻿import React, { useEffect, useState, useCallback } from 'react';
+import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type { ConceptSummary, NoteResponse } from '../types';
 import {
   ArrowLeft,
@@ -27,6 +28,8 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
   onStartTest,
   onNavigatePrerequisite
 }) => {
+  const { user } = useAuth();
+  const studentId = user?.id || 'demo-student-1';
   const [concept, setConcept] = useState<ConceptSummary | null>(null);
   const [note, setNote] = useState<NoteResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,8 +43,8 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
       setLoading(true);
       setError(null);
       const [conceptData, noteData] = await Promise.all([
-        apiClient.getConcept(conceptId, 'demo-student-1'),
-        apiClient.getNote(conceptId, 'demo-student-1', false)
+        apiClient.getConcept(conceptId, studentId),
+        apiClient.getNote(conceptId, studentId, false)
       ]);
       setConcept(conceptData);
       setNote(noteData);
@@ -59,8 +62,8 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
         setLoading(true);
         setError(null);
         const [conceptData, noteData] = await Promise.all([
-          apiClient.getConcept(conceptId, 'demo-student-1'),
-          apiClient.getNote(conceptId, 'demo-student-1', false)
+          apiClient.getConcept(conceptId, studentId),
+          apiClient.getNote(conceptId, studentId, false)
         ]);
         if (isMounted) {
           setConcept(conceptData);
@@ -89,7 +92,7 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
       const focusAreas = focusType ? [focusType] : undefined;
       const newNote = await apiClient.generateNoteWithAI({
         concept_id: conceptId,
-        student_id: 'demo-student-1',
+        student_id: studentId,
         focus_areas: focusAreas
       });
       setNote(newNote);
@@ -120,7 +123,7 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
           <div className="h-4 w-28 bg-[#182030] rounded" />
         </div>
         <div className="h-8 w-72 bg-[#182030] rounded" />
-        <div className="h-20 bg-[#121622] rounded-lg border border-[#1f2638]" />
+        <div className="h-20 bg-[#141416] rounded-lg border border-[#27272A]" />
         <div className="space-y-3 pt-4">
           <div className="h-4 w-full bg-[#141a26] rounded" />
           <div className="h-4 w-5/6 bg-[#141a26] rounded" />
@@ -171,7 +174,7 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
             <span>Back to Curriculum</span>
           </button>
         </div>
-        <div className="h-px bg-[#1f2533] w-full" />
+        <div className="h-px bg-[#27272A] w-full" />
       </div>
 
       {/* Concept Header & Badges */}
@@ -229,7 +232,7 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
         )}
 
         {/* AI Study Note Generator Panel */}
-        <div className="p-4 bg-[#11151f] border border-[#202738] rounded-lg space-y-3">
+        <div className="p-4 bg-[#141416] border border-[#202738] rounded-lg space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-[#a0adc2]">
               <Sparkles className="w-3.5 h-3.5 text-blue-400" />
@@ -276,12 +279,12 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
       </div>
 
       {/* Reading Markdown Content */}
-      <article className="study-prose border-t border-[#1f2533] pt-6">
-        <ReactMarkdown>{note.markdown_content}</ReactMarkdown>
+      <article className="study-prose border-t border-[#27272A] pt-6">
+        <MarkdownRenderer content={note.markdown_content} />
       </article>
 
       {/* Bottom Actions */}
-      <div className="pt-8 border-t border-[#1f2533] flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="pt-8 border-t border-[#27272A] flex flex-col sm:flex-row items-center justify-between gap-4">
         <button
           onClick={onBack}
           className="w-full sm:w-auto px-4 py-2 text-xs font-medium bg-[#141822] hover:bg-[#1d2331] text-[#9ba6b8] border border-[#273042] rounded-md transition-colors flex items-center justify-center gap-1.5"

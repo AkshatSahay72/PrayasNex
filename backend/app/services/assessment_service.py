@@ -1,13 +1,15 @@
 import uuid
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from sqlalchemy.orm import Session
 from backend.app.models.schema import (
     Student,
     Concept,
     Question,
     Attempt,
-    StudentConceptProgress
+    StudentConceptProgress,
+    MistakeRecord,
+    RetestRecord
 )
 from backend.app.schemas.api_models import (
     SecureQuestionResponse,
@@ -18,6 +20,8 @@ from backend.app.schemas.api_models import (
     RecommendationItem
 )
 from backend.app.services.adaptive_service import AdaptiveService
+from backend.app.services.bkt_service import BKTService
+from backend.app.services.gamification_service import GamificationService
 
 
 class AssessmentService:
@@ -99,14 +103,18 @@ class AssessmentService:
         correct_count = 0
 
         # Process each answer
+        attempt_outcomes = []
         for ans in submission.answers:
             question = db.query(Question).filter(Question.id == ans.question_id).first()
             if not question:
                 continue
 
-            is_correct = (ans.selected_option.strip().upper() == question.correct_option.strip().upper())
+            selected_upper = ans.selected_option.strip().upper()
+            correct_upper = question.correct_option.strip().upper()
+            is_correct = (selected_upper == correct_upper)
             if is_correct:
                 correct_count += 1
+            attempt_outcomes.append(1.0 if is_correct else 0.0)
 
             # Save attempt record
             attempt = Attempt(
@@ -114,7 +122,7 @@ class AssessmentService:
                 student_id=submission.student_id,
                 question_id=question.id,
                 concept_id=submission.concept_id,
-                selected_option=ans.selected_option.strip().upper(),
+                selected_option=selected_upper,
                 is_correct=is_correct,
                 created_at=datetime.now(timezone.utc)
             )
@@ -127,14 +135,59 @@ class AssessmentService:
                 for opt in options_data
                 if isinstance(opt, dict)
             ]
+            opt_text_map = {o.id.strip().upper(): o.text for o in parsed_options}
+
+            # Log mistake into Mistake Bank m_t = (l, c_i, q_t, y_t, y_hat_t, e_t)
+            if not is_correct:
+                existing_mistake = (
+                    db.query(MistakeRecord)
+                    .filter(
+                        MistakeRecord.student_id == submission.student_id,
+                        MistakeRecord.concept_id == submission.concept_id,
+                        MistakeRecord.question_id == question.id,
+                        MistakeRecord.resolved == False
+                    )
+                    .first()
+                )
+                if existing_mistake:
+                    existing_mistake.recurrence_count += 1
+                    existing_mistake.submitted_answer = f"{selected_upper}: {opt_text_map.get(selected_upper, selected_upper)}"
+                else:
+                    db.add(MistakeRecord(
+                        id=f"mist-{uuid.uuid4().hex[:12]}",
+                        student_id=submission.student_id,
+                        concept_id=submission.concept_id,
+                        question_id=question.id,
+                        question_text=question.question_text,
+                        target_solution=f"{correct_upper}: {opt_text_map.get(correct_upper, correct_upper)}",
+                        submitted_answer=f"{selected_upper}: {opt_text_map.get(selected_upper, selected_upper)}",
+                        diagnostic_feedback=question.explanation,
+                        source="mcq",
+                        recurrence_count=1,
+                        resolved=False,
+                        created_at=datetime.now(timezone.utc)
+                    ))
+            else:
+                # Mark any prior mistake on this question as resolved
+                prior_mistake = (
+                    db.query(MistakeRecord)
+                    .filter(
+                        MistakeRecord.student_id == submission.student_id,
+                        MistakeRecord.question_id == question.id,
+                        MistakeRecord.resolved == False
+                    )
+                    .first()
+                )
+                if prior_mistake:
+                    prior_mistake.resolved = True
 
             evaluation_items.append(
                 QuestionEvaluationItem(
                     question_id=question.id,
                     question_text=question.question_text,
                     options=parsed_options,
-                    selected_option=ans.selected_option.strip().upper(),
-                    correct_option=question.correct_option.strip().upper(),
+                    selected_option=selected_upper,
+                    correct_option=correct_upper,
                     is_correct=is_correct,
                     explanation=question.explanation
                 )
@@ -154,27 +207,66 @@ class AssessmentService:
             .first()
         )
 
+        prior_bkt = (
+            progress.bkt_mastery
+            if (progress and progress.bkt_mastery is not None)
+            else BKTService.DEFAULT_P_L0
+        )
+        updated_bkt = prior_bkt
+        for obs in attempt_outcomes:
+            updated_bkt = BKTService.update_mastery(updated_bkt, obs)
+
+        new_score_norm = score_percentage / 100.0
+        now_utc = datetime.now(timezone.utc)
         if not progress:
+            next_interval = 3 if status == "strong" else 1
             progress = StudentConceptProgress(
                 id=f"prog-{uuid.uuid4().hex[:12]}",
                 student_id=submission.student_id,
                 concept_id=submission.concept_id,
                 attempts_count=total_questions,
                 correct_count=correct_count,
-                mastery_score=score_percentage / 100.0,
+                mastery_score=new_score_norm,
+                bkt_mastery=updated_bkt,
+                baseline_score=new_score_norm,
+                review_interval_days=next_interval,
+                next_review_at=now_utc + timedelta(days=next_interval),
                 status=status,
-                last_updated=datetime.now(timezone.utc)
+                last_updated=now_utc
             )
             db.add(progress)
         else:
-            # Update cumulative mastery with weighted recent evidence
+            old_score = progress.baseline_score if progress.baseline_score is not None else progress.mastery_score
+            if progress.attempts_count > 0:
+                db.add(RetestRecord(
+                    id=f"ret-{uuid.uuid4().hex[:12]}",
+                    student_id=submission.student_id,
+                    concept_id=submission.concept_id,
+                    baseline_score=round(old_score, 4),
+                    new_score=round(new_score_norm, 4),
+                    delta_score=round(new_score_norm - old_score, 4),
+                    trigger_reason="concept_retest",
+                    created_at=now_utc
+                ))
+            else:
+                progress.baseline_score = new_score_norm
+
+            curr_interval = progress.review_interval_days or 1
+            next_interval = min(30, max(3, curr_interval * 2)) if status == "strong" else 1
             progress.attempts_count += total_questions
             progress.correct_count += correct_count
-            progress.mastery_score = score_percentage / 100.0
+            progress.mastery_score = new_score_norm
+            progress.bkt_mastery = updated_bkt
+            progress.review_interval_days = next_interval
+            progress.next_review_at = now_utc + timedelta(days=next_interval)
             progress.status = status
-            progress.last_updated = datetime.now(timezone.utc)
+            progress.last_updated = now_utc
 
         db.commit()
+
+        # Award growth-mindset XP (effort + accuracy + comeback bonus)
+        xp_earned = 15 + (correct_count * 10)
+        GamificationService.award_xp(db, submission.student_id, xp_earned, learned_from_mistake=(correct_count > 0))
 
         # Generate targeted adaptive recommendation
         recommendation = AdaptiveService.generate_recommendation(

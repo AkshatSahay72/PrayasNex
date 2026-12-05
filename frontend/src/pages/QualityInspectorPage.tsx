@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { apiClient } from '../api/client';
 import type { QuestionDetail, AIValidationResult } from '../types';
 import {
@@ -143,7 +143,7 @@ export const QualityInspectorPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Panel 1: Validation Tester */}
-        <div className="p-5 rounded-lg bg-[#11141c] border border-[#202738] space-y-4">
+        <div className="p-5 rounded-lg bg-[#141416] border border-[#202738] space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5 text-blue-400" />
@@ -158,28 +158,28 @@ export const QualityInspectorPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => loadPreset('valid')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#1f2638] border border-[#263146] rounded-md text-[#cfd7e5] transition-colors"
+                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-[#cfd7e5] transition-colors"
               >
                 ✓ Valid Question
               </button>
               <button
                 type="button"
                 onClick={() => loadPreset('length_anomaly')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#1f2638] border border-[#263146] rounded-md text-rose-300 transition-colors"
+                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-rose-300 transition-colors"
               >
                 ⚠ Length Anomaly
               </button>
               <button
                 type="button"
                 onClick={() => loadPreset('lazy_distractors')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#1f2638] border border-[#263146] rounded-md text-rose-300 transition-colors"
+                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-rose-300 transition-colors"
               >
                 ⚠ Lazy Distractors
               </button>
               <button
                 type="button"
                 onClick={() => loadPreset('duplicate_options')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#1f2638] border border-[#263146] rounded-md text-rose-300 transition-colors"
+                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-rose-300 transition-colors"
               >
                 ⚠ Duplicate Options
               </button>
@@ -252,10 +252,10 @@ export const QualityInspectorPage: React.FC = () => {
         </div>
 
         {/* Panel 2: Pipeline Fallback Tester */}
-        <div className="p-5 rounded-lg bg-[#11141c] border border-[#202738] space-y-4">
+        <div className="p-5 rounded-lg bg-[#141416] border border-[#202738] space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
               <span>AI Generation Pipeline & Fallback</span>
             </h2>
             <span className="text-[10px] text-[#556379] font-mono">Groq API</span>
@@ -326,7 +326,7 @@ export const QualityInspectorPage: React.FC = () => {
           </div>
 
           {generatedQuestion && (
-            <div className="p-4 bg-[#0a0d13] border border-[#1f2638] rounded-lg text-xs space-y-3">
+            <div className="p-4 bg-[#0a0d13] border border-[#27272A] rounded-lg text-xs space-y-3">
               <div className="flex items-center justify-between text-[11px] text-[#718096]">
                 <span className="font-semibold text-[#8e9bb0]">Generated Question Preview</span>
                 <span className="px-2 py-0.5 rounded bg-blue-950/60 text-blue-300 border border-blue-800/60 uppercase font-mono text-[10px]">
@@ -345,7 +345,7 @@ export const QualityInspectorPage: React.FC = () => {
                     className={`p-2 rounded-md flex items-center justify-between ${
                       o.id === generatedQuestion.correct_option
                         ? 'bg-emerald-950/40 text-emerald-300 font-medium border border-emerald-800/50'
-                        : 'text-[#7e8aa0] bg-[#11141c]'
+                        : 'text-[#7e8aa0] bg-[#141416]'
                     }`}
                   >
                     <span>{o.id}. {o.text}</span>

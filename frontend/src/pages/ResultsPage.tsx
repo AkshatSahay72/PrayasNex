@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import type { AssessmentSubmissionResult } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import {
@@ -30,7 +30,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
   return (
     <div className="p-4 sm:p-8 md:p-12 max-w-3xl mx-auto space-y-10">
       {/* 1. Header & Score Summary Card */}
-      <div className="p-6 rounded-xl bg-[#11141c] border border-[#202738] space-y-4 shadow-sm">
+      <div className="p-6 rounded-xl bg-[#141416] border border-[#202738] space-y-4 shadow-sm">
         <div className="flex items-center justify-between text-xs text-[#738096]">
           <span className="font-semibold uppercase tracking-wider text-[11px] text-[#8e9bb0]">
             Assessment Diagnostic Results
@@ -73,7 +73,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
             Recommended Action Plan
           </h2>
 
-          <div className="p-5 rounded-lg bg-[#11151f] border border-[#242e42] space-y-3.5 shadow-xs">
+          <div className="p-5 rounded-lg bg-[#141416] border border-[#242e42] space-y-3.5 shadow-xs">
             <div className="space-y-1">
               <div className="text-sm font-semibold text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-blue-400" />
@@ -130,7 +130,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
           {result.items.map((item, index) => (
             <div
               key={item.question_id}
-              className="p-5 rounded-lg bg-[#11141c] border border-[#202738] space-y-3.5"
+              className="p-5 rounded-lg bg-[#141416] border border-[#202738] space-y-3.5"
             >
               <div className="flex items-start justify-between gap-3">
                 <span className="text-xs font-medium text-[#c0c9d7] leading-relaxed">

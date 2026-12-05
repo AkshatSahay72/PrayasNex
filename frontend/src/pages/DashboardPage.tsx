@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type { StudentDashboard } from '../types';
-import { StatusBadge } from '../components/StatusBadge';
-import { BookOpen, CheckSquare, Sparkles, TrendingUp, AlertTriangle, ArrowRight } from 'lucide-react';
 
 interface DashboardPageProps {
   onSelectConcept: (conceptId: string) => void;
@@ -15,7 +15,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onStartTest,
   onBrowseLearn
 }) => {
+  const { user } = useAuth();
+  const studentId = user?.id || 'demo-student-1';
+
   const [dashboard, setDashboard] = useState<StudentDashboard | null>(null);
+  const [gamification, setGamification] = useState<any>(null);
+  const [mentors, setMentors] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [dueReviews, setDueReviews] = useState<any[]>([]);
+  const [selectedMentorId, setSelectedMentorId] = useState<string>(user?.assigned_teacher_id || '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,320 +33,334 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       try {
         setLoading(true);
         setError(null);
-        const data = await apiClient.getDashboard('demo-student-1');
+        const [data, gam, mList, sugs, due] = await Promise.all([
+          apiClient.getDashboard(studentId),
+          apiClient.getGamification(studentId).catch(() => null),
+          apiClient.getMentors().catch(() => []),
+          apiClient.getStudentSuggestions(studentId).catch(() => []),
+          apiClient.getDueReviews(studentId).catch(() => []),
+        ]);
         if (isMounted) {
           setDashboard(data);
+          setGamification(gam);
+          setMentors(mList);
+          setSuggestions(sugs);
+          setDueReviews(due);
         }
       } catch (err: any) {
-        if (isMounted) {
-          setError(err.message || 'Failed to connect to backend server.');
-        }
+        if (isMounted) setError(err.message || 'Failed to load dashboard.');
       } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
+        if (isMounted) setLoading(false);
       }
     };
     load();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const handleRetry = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await apiClient.getDashboard('demo-student-1');
-      setDashboard(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect to backend server.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    return () => { isMounted = false; };
+  }, [studentId]);
 
   if (loading) {
     return (
-      <div className="p-6 md:p-10 max-w-4xl space-y-8 animate-pulse">
-        <div className="space-y-2">
-          <div className="h-7 w-56 bg-[#182030] rounded-md" />
-          <div className="h-4 w-72 bg-[#141a26] rounded-md" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="h-24 bg-[#121622] rounded-lg border border-[#1f2638]" />
-          <div className="h-24 bg-[#121622] rounded-lg border border-[#1f2638]" />
-          <div className="h-24 bg-[#121622] rounded-lg border border-[#1f2638]" />
-        </div>
-        <div className="h-32 bg-[#121622] rounded-lg border border-[#1f2638]" />
-        <div className="h-64 bg-[#121622] rounded-lg border border-[#1f2638]" />
+      <div className="space-y-6 animate-pulse">
+        <div className="h-8 w-64 bg-[#141416] rounded border border-[#27272A]" />
+        <div className="h-40 bg-[#141416] rounded border border-[#27272A]" />
       </div>
     );
   }
 
   if (error || !dashboard) {
     return (
-      <div className="p-6 md:p-10 max-w-2xl space-y-4">
-        <div className="p-4 rounded-lg bg-rose-950/40 border border-rose-800/80 text-rose-200 space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-sm text-rose-300">
-            <AlertTriangle className="w-4 h-4" />
-            <span>Unable to load workspace data</span>
-          </div>
-          <p className="text-xs text-rose-300/80">{error}</p>
+      <div className="p-6 rounded-lg bg-[#141416] border border-[#27272A] space-y-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-[#FCA5A5]">
+          <AlertTriangle className="w-4 h-4" /> Unable to load your guide
         </div>
-        <button
-          onClick={handleRetry}
-          className="px-4 py-2 text-xs font-medium bg-[#1c222e] hover:bg-[#252d3d] border border-[#2e3646] rounded-md text-white transition-colors"
-        >
-          Retry Connection
-        </button>
+        <p className="text-xs text-[#A1A1AA]">{error}</p>
       </div>
     );
   }
 
-  const rec = dashboard.active_recommendation;
-  const weakConcept = dashboard.weak_concepts.length > 0 ? dashboard.weak_concepts[0] : null;
-
-  // Normalized mastery score
-  const masteryPercentage = Math.min(
+  const masteryPct = Math.min(
     100,
-    Math.max(
-      0,
-      Math.round(
-        dashboard.overall_mastery > 1
-          ? dashboard.overall_mastery
-          : dashboard.overall_mastery * 100
-      )
-    )
+    Math.round(dashboard.overall_mastery > 1 ? dashboard.overall_mastery : dashboard.overall_mastery * 100)
   );
-
-  // Derive active continue concept
-  const continueConcept =
-    dashboard.all_progress.find((p) => p.status === 'needs_practice' || p.status === 'not_started') ||
-    dashboard.all_progress[dashboard.all_progress.length - 1];
+  const rec = dashboard.active_recommendation;
 
   return (
-    <div className="p-6 md:p-10 max-w-4xl space-y-8">
-      {/* Student Greeting */}
-      <div>
-        <h1 className="text-2xl font-bold text-white tracking-tight">
-          Welcome back, {dashboard.student_name}
-        </h1>
-        <p className="text-xs text-[#8c98ad] mt-1">
-          Adaptive Learning Workspace • {dashboard.all_progress.length} tracked concepts across your curriculum.
-        </p>
-      </div>
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-lg bg-[#11141c] border border-[#1f2638] flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#738096] uppercase tracking-wider">Overall Mastery</span>
-            <div className="text-2xl font-bold text-white mt-1">{masteryPercentage}%</div>
-          </div>
-          <div className="w-10 h-10 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
-            <TrendingUp className="w-5 h-5" />
-          </div>
+    <div className="space-y-7">
+      {/* Header + Compact Tabular Summary */}
+      <section className="border-b border-[#27272A] pb-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
+            Personal Guide
+          </p>
+          <h1 className="text-3xl font-semibold text-[#FAFAFA]">
+            Welcome back, {dashboard.student_name}
+          </h1>
+          <p className="text-sm text-[#A1A1AA] max-w-[65ch]">
+            Focus only on the concepts that need work. Every attempt and resolved mistake adds to your learning progress.
+          </p>
         </div>
 
-        <div className="p-4 rounded-lg bg-[#11141c] border border-[#1f2638] flex items-center justify-between">
+        <div className="flex flex-wrap items-center gap-6 border border-[#27272A] rounded-lg bg-[#141416] px-5 py-3 tabular-nums">
           <div>
-            <span className="text-[11px] font-medium text-[#738096] uppercase tracking-wider">Total Attempts</span>
-            <div className="text-2xl font-bold text-white mt-1">{dashboard.total_attempts}</div>
+            <div className="text-[11px] text-[#71717A] uppercase tracking-wider">Mastery</div>
+            <div className="text-lg font-semibold text-[#FAFAFA]">{masteryPct}%</div>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
-            <CheckSquare className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="p-4 rounded-lg bg-[#11141c] border border-[#1f2638] flex items-center justify-between">
+          <div className="h-8 w-px bg-[#27272A]" />
           <div>
-            <span className="text-[11px] font-medium text-[#738096] uppercase tracking-wider">Needs Attention</span>
-            <div className="text-2xl font-bold text-rose-300 mt-1">{dashboard.weak_concepts.length}</div>
+            <div className="text-[11px] text-[#71717A] uppercase tracking-wider">Attempts</div>
+            <div className="text-lg font-semibold text-[#FAFAFA]">{dashboard.total_attempts}</div>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* 1. Continue Learning Section */}
-      {continueConcept && (
-        <section className="space-y-3" aria-labelledby="continue-learning-title">
-          <div className="flex items-center justify-between pb-1 border-b border-[#1f2533]">
-            <h2 id="continue-learning-title" className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider">
-              Continue learning
-            </h2>
-          </div>
-
-          <div className="p-5 rounded-lg bg-[#11151f] border border-[#202738] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-            <div className="space-y-1">
-              <div className="text-base font-semibold text-white">
-                {continueConcept.concept_name}
+          {gamification && (
+            <>
+              <div className="h-8 w-px bg-[#27272A]" />
+              <div>
+                <div className="text-[11px] text-[#71717A] uppercase tracking-wider">
+                  Level {gamification.level}
+                </div>
+                <div className="text-lg font-semibold text-[#FAFAFA]">{gamification.xp} XP</div>
               </div>
-              <div className="text-xs text-[#7e8aa0]">
-                Topic: {continueConcept.topic_name || 'General Curriculum'}
+              <div className="h-8 w-px bg-[#27272A]" />
+              <div>
+                <div className="text-[11px] text-[#71717A] uppercase tracking-wider">Mistakes Fixed</div>
+                <div className="text-lg font-semibold text-[#FAFAFA]">
+                  {gamification.mistakes_learned_from}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* Asymmetric Split: Recommended Next Step (7 cols) + Growth & Mentor (5 cols) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Recommended Next Step */}
+        <div className="lg:col-span-7 border border-[#27272A] rounded-lg bg-[#141416] p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
+              Recommended Next Step
+            </span>
+            {rec && (
+              <span className="text-xs px-2 py-0.5 rounded border border-[#27272A] bg-[#0D0D0E] text-[#A1A1AA] capitalize">
+                {rec.status.replace('_', ' ')}
+              </span>
+            )}
+          </div>
+
+          {rec ? (
+            <div className="space-y-4">
+              <h2 className="text-xl font-semibold text-[#FAFAFA]">{rec.title}</h2>
+              <p className="text-sm text-[#A1A1AA] max-w-[65ch]">{rec.recommendation}</p>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  onClick={() => onSelectConcept(rec.prerequisite_concept_id || rec.concept_id)}
+                  className="px-4 py-2 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  Open Study Guide <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => onStartTest(rec.concept_id)}
+                  className="px-4 py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] hover:border-[#3F3F46] text-[#FAFAFA] text-xs font-medium"
+                >
+                  Practice Questions
+                </button>
               </div>
             </div>
-
-            <div className="flex items-center gap-2.5 shrink-0">
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-[#A1A1AA]">Browse the curriculum to pick your first topic.</p>
               <button
-                onClick={() => onSelectConcept(continueConcept.concept_id)}
-                className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors flex items-center gap-1.5 shadow-sm"
+                onClick={onBrowseLearn}
+                className="px-4 py-2 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium"
               >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Study Note</span>
-              </button>
-              <button
-                onClick={() => onStartTest(continueConcept.concept_id)}
-                className="px-3.5 py-2 text-xs font-medium bg-[#191f2c] hover:bg-[#232b3d] text-[#a0adc2] border border-[#283244] rounded-md transition-colors flex items-center gap-1.5"
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>Practice</span>
+                Browse Curriculum
               </button>
             </div>
-          </div>
-        </section>
-      )}
+          )}
+        </div>
 
-      {/* 2. What Needs Attention Section */}
-      {weakConcept && (
-        <section className="space-y-3" aria-labelledby="attention-title">
-          <div className="flex items-center justify-between pb-1 border-b border-[#1f2533]">
-            <h2 id="attention-title" className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider">
-              What needs attention
-            </h2>
+        {/* Mentor Guidance & Badges */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="border border-[#27272A] rounded-lg bg-[#141416] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
+                Assigned Mentor
+              </span>
+              {mentors.length > 0 && (
+                <select
+                  value={selectedMentorId}
+                  onChange={async (e) => {
+                    const tid = e.target.value;
+                    setSelectedMentorId(tid);
+                    if (tid) await apiClient.assignMentor(studentId, tid);
+                  }}
+                  className="px-2 py-1 rounded bg-[#0D0D0E] border border-[#27272A] text-xs text-[#FAFAFA]"
+                >
+                  <option value="">Select mentor...</option>
+                  {mentors.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {suggestions.length === 0 ? (
+              <p className="text-xs text-[#A1A1AA]">No pending guidance from your mentor.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {suggestions.slice(0, 3).map((sg) => (
+                  <div
+                    key={sg.id}
+                    className={`p-3 rounded-md border border-[#27272A] bg-[#0D0D0E] text-xs space-y-2 ${
+                      sg.is_completed ? 'opacity-50' : ''
+                    }`}
+                  >
+                    <div className="font-medium text-[#FAFAFA]">
+                      {sg.concept_name} <span className="text-[#71717A]">· {sg.teacher_name}</span>
+                    </div>
+                    <p className="text-[#A1A1AA]">{sg.message}</p>
+                    {!sg.is_completed && (
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          onClick={() => onSelectConcept(sg.concept_id)}
+                          className="text-[#2563EB] hover:underline font-medium"
+                        >
+                          Open Concept
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await apiClient.completeSuggestion(sg.id);
+                            setSuggestions((prev) =>
+                              prev.map((x) => (x.id === sg.id ? { ...x, is_completed: true } : x))
+                            );
+                          }}
+                          className="text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3 h-3" /> Mark Done (+20 XP)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div className="p-5 rounded-lg bg-[#161216] border border-[#3d1d23] space-y-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2.5">
-                <span className="text-base font-semibold text-rose-200">
-                  {weakConcept.concept_name}
+          {gamification && (
+            <div className="border border-[#27272A] rounded-lg bg-[#141416] p-5 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium uppercase tracking-wider text-[#71717A]">Milestones</span>
+                <span className="tabular-nums text-[#A1A1AA]">
+                  {gamification.xp_into_level} / {gamification.xp_for_next_level} XP
                 </span>
-                <StatusBadge status="weak" />
               </div>
-              <p className="text-xs text-[#b8a6aa] leading-relaxed">
-                Your recent assessment performance indicates gaps in foundational prerequisites. Reviewing the curated study notes is recommended before retaking the test.
-              </p>
+              <div className="w-full h-1.5 rounded-full bg-[#0D0D0E] overflow-hidden">
+                <div
+                  className="h-full bg-[#2563EB]"
+                  style={{
+                    width: `${Math.min(100, Math.round((gamification.xp_into_level / gamification.xp_for_next_level) * 100))}%`
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {gamification.badges?.map((b: any) => (
+                  <span
+                    key={b.id}
+                    title={b.description}
+                    className={`px-2 py-0.5 rounded text-[11px] border ${
+                      b.unlocked
+                        ? 'bg-[#1A1A1E] border-[#3F3F46] text-[#FAFAFA]'
+                        : 'bg-[#0D0D0E] border-[#27272A] text-[#71717A]'
+                    }`}
+                  >
+                    {b.name}
+                  </span>
+                ))}
+              </div>
             </div>
+          )}
+        </div>
+      </section>
 
-            <div>
-              <button
-                onClick={() => onSelectConcept(weakConcept.concept_id)}
-                className="px-4 py-2 text-xs font-medium bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-800/80 rounded-md transition-colors flex items-center gap-1.5"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Review Concept Note</span>
-              </button>
-            </div>
+      {/* Spaced Repetition: Due for Quick Recall */}
+      {dueReviews.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-[#FAFAFA]">Due for Quick Recall</h2>
+            <span className="text-xs text-[#71717A] tabular-nums">{dueReviews.length} concepts</span>
+          </div>
+          <div className="border border-[#27272A] rounded-lg bg-[#141416] divide-y divide-[#27272A]">
+            {dueReviews.map((item) => (
+              <div key={item.concept_id} className="p-3.5 flex items-center justify-between gap-4 text-xs tabular-nums">
+                <div>
+                  <span className="font-medium text-[#FAFAFA]">{item.concept_name}</span>
+                  <span className="text-[#71717A] ml-2">
+                    Interval: {item.review_interval_days}d · Mastery: {Math.round(item.mastery * 100)}%
+                  </span>
+                </div>
+                <button
+                  onClick={() => onStartTest(item.concept_id)}
+                  className="px-3 py-1.5 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-medium shrink-0"
+                >
+                  Quick Recall
+                </button>
+              </div>
+            ))}
           </div>
         </section>
       )}
 
-      {/* 3. Recent Progress Table */}
-      <section className="space-y-3" aria-labelledby="recent-progress-title">
-        <div className="flex items-center justify-between pb-1 border-b border-[#1f2533]">
-          <h2 id="recent-progress-title" className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider">
-            Tracked Concepts
-          </h2>
+      {/* Clean Data Table: Concept Mastery Breakdown */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-[#FAFAFA]">Concept Mastery</h2>
           <button
             onClick={onBrowseLearn}
-            className="text-xs text-blue-400 hover:text-blue-300 font-medium transition-colors flex items-center gap-1"
+            className="text-xs text-[#2563EB] hover:underline font-medium"
           >
-            <span>Explore all in curriculum</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            View full curriculum
           </button>
         </div>
 
-        <div className="border border-[#202738] rounded-lg overflow-x-auto bg-[#11141c]">
-          <table className="w-full text-left text-xs min-w-[500px]">
-            <thead className="bg-[#151a24] text-[#718096] uppercase text-[10px] tracking-wider border-b border-[#202738]">
+        <div className="border border-[#27272A] rounded-lg bg-[#141416] overflow-x-auto">
+          <table className="w-full text-left text-xs tabular-nums">
+            <thead className="border-b border-[#27272A] text-[#71717A] uppercase tracking-wider text-[11px]">
               <tr>
-                <th scope="col" className="px-4 py-3 font-semibold">Concept</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Topic</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Attempts</th>
-                <th scope="col" className="px-4 py-3 font-semibold text-right">Mastery Status</th>
+                <th className="py-3 px-4 font-medium">Concept</th>
+                <th className="py-3 px-4 font-medium">Status</th>
+                <th className="py-3 px-4 font-medium">Mastery</th>
+                <th className="py-3 px-4 font-medium">Attempts</th>
+                <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1e2432]">
-              {dashboard.all_progress.map((prog) => (
-                <tr
-                  key={prog.concept_id}
-                  className="hover:bg-[#151b27] transition-colors cursor-pointer focus-within:bg-[#151b27]"
-                  onClick={() => onSelectConcept(prog.concept_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelectConcept(prog.concept_id);
-                    }
-                  }}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`View study guide for ${prog.concept_name}`}
-                >
-                  <td className="px-4 py-3 font-medium text-white">
-                    {prog.concept_name}
-                  </td>
-                  <td className="px-4 py-3 text-[#7f8ba0]">
-                    {prog.topic_name || 'General'}
-                  </td>
-                  <td className="px-4 py-3 text-[#7f8ba0]">
-                    {prog.attempts_count > 0 ? `${prog.correct_count} / ${prog.attempts_count}` : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <StatusBadge status={prog.status} />
-                  </td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-[#27272A]">
+              {dashboard.all_progress.map((item) => {
+                const pct = Math.round(item.mastery_score > 1 ? item.mastery_score : item.mastery_score * 100);
+                return (
+                  <tr key={item.concept_id} className="hover:bg-[#1A1A1E]">
+                    <td className="py-3 px-4 font-medium text-[#FAFAFA]">{item.concept_name}</td>
+                    <td className="py-3 px-4 text-[#A1A1AA] capitalize">{item.status.replace('_', ' ')}</td>
+                    <td className="py-3 px-4 text-[#FAFAFA]">{pct}%</td>
+                    <td className="py-3 px-4 text-[#A1A1AA]">{item.attempts_count}</td>
+                    <td className="py-3 px-4 text-right space-x-3">
+                      <button
+                        onClick={() => onSelectConcept(item.concept_id)}
+                        className="text-[#A1A1AA] hover:text-[#FAFAFA]"
+                      >
+                        Notes
+                      </button>
+                      <button
+                        onClick={() => onStartTest(item.concept_id)}
+                        className="text-[#2563EB] hover:underline font-medium"
+                      >
+                        Practice
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </section>
-
-      {/* 4. Next Recommended Activity Section */}
-      {rec && (
-        <section className="space-y-3" aria-labelledby="recommendation-title">
-          <div className="flex items-center justify-between pb-1 border-b border-[#1f2533]">
-            <h2 id="recommendation-title" className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider">
-              Next recommended activity
-            </h2>
-          </div>
-
-          <div className="p-5 rounded-lg bg-[#11151f] border border-[#252f44] space-y-3 shadow-xs">
-            <div className="space-y-1">
-              <div className="text-sm font-semibold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-blue-400" />
-                <span>{rec.title}</span>
-              </div>
-              <p className="text-xs text-[#8c98ad] leading-relaxed">
-                {rec.recommendation}
-              </p>
-              <div className="text-[11px] text-[#636f82] pt-1">
-                <strong className="text-[#7d8c9e]">Reason:</strong> {rec.reason}
-              </div>
-            </div>
-
-            <div className="pt-2 flex items-center gap-2.5 flex-wrap">
-              <button
-                onClick={() => onSelectConcept(rec.prerequisite_concept_id || rec.concept_id)}
-                className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors"
-              >
-                {rec.prerequisite_concept_name
-                  ? `Review ${rec.prerequisite_concept_name}`
-                  : `Review ${rec.concept_name}`}
-              </button>
-
-              <button
-                onClick={() => onStartTest(rec.concept_id)}
-                className="px-3.5 py-2 text-xs font-medium bg-[#191f2c] hover:bg-[#222a3b] text-[#9ba7ba] border border-[#283142] rounded-md transition-colors"
-              >
-                Practice Assessment
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
     </div>
   );
 };

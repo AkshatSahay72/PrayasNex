@@ -3,10 +3,21 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database.db import Base, engine, SessionLocal, migrate_schema
-from database.seed import seed_database
+from database.seed import seed_database, seed_demo_lecture_if_missing
 from backend.app.config import settings
 from backend.app.models.schema import Student
-from backend.app.routers import subjects, concepts, assessments, recommendations, notes
+from backend.app.routers import (
+    auth,
+    subjects,
+    concepts,
+    assessments,
+    recommendations,
+    notes,
+    lectures,
+    voice,
+    mistakes,
+    teacher,
+)
 
 
 def _init_database_sync():
@@ -20,6 +31,8 @@ def _init_database_sync():
             if not has_student:
                 print("Seeding database on initial application startup...")
                 seed_database()
+            else:
+                seed_demo_lecture_if_missing(db)
         finally:
             db.close()
     except Exception as e:
@@ -56,11 +69,16 @@ app.add_middleware(
 )
 
 # Register Routers
+app.include_router(auth.router)
 app.include_router(subjects.router)
 app.include_router(concepts.router)
 app.include_router(assessments.router)
 app.include_router(recommendations.router)
 app.include_router(notes.router)
+app.include_router(lectures.router)
+app.include_router(voice.router)
+app.include_router(mistakes.router)
+app.include_router(teacher.router)
 
 
 @app.get("/")

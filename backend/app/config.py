@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     WEAK_THRESHOLD: float = float(os.getenv("WEAK_THRESHOLD", "0.50"))
     STRONG_THRESHOLD: float = float(os.getenv("STRONG_THRESHOLD", "0.80"))
 
+    # Local Auth Secret
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "prayasnex-local-dev-secret-change-in-prod")
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

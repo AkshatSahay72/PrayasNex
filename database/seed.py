@@ -450,6 +450,7 @@ If your loss function increases exponentially during training, the first hyperpa
         db.add(p3)
 
         db.commit()
+        seed_demo_lecture_if_missing(db)
         print("Database seeded successfully with Demo Student, ML Optimization concepts, Notes, and Questions.")
 
     except Exception as e:
@@ -458,6 +459,140 @@ If your loss function increases exponentially during training, the first hyperpa
         raise e
     finally:
         db.close()
+
+
+def seed_demo_lecture_if_missing(db=None):
+    """Ensures a demo YouTube lecture with timestamped concepts, weighted edges, and demo mentor exist."""
+    from backend.app.models.schema import (
+        Lecture,
+        LectureConceptSegment,
+        PrerequisiteEdge,
+        Topic,
+        Concept,
+        Student,
+        TeacherSuggestion,
+    )
+    close_after = False
+    if db is None:
+        db = SessionLocal()
+        close_after = True
+
+    try:
+        # Ensure demo teacher exists and demo-student-1 is assigned
+        demo_teacher = db.query(Student).filter(Student.id == "teacher-demo-1").first()
+        if not demo_teacher:
+            demo_teacher = Student(
+                id="teacher-demo-1",
+                name="Demo Instructor",
+                email="teacher@prayasnex.edu",
+                role="teacher",
+            )
+            db.add(demo_teacher)
+            db.flush()
+        elif demo_teacher.name != "Demo Instructor":
+            demo_teacher.name = "Demo Instructor"
+
+        demo_stu = db.query(Student).filter(Student.id == "demo-student-1").first()
+        if demo_stu and not demo_stu.assigned_teacher_id:
+            demo_stu.assigned_teacher_id = demo_teacher.id
+
+        if demo_stu and not db.query(TeacherSuggestion).filter(TeacherSuggestion.student_id == demo_stu.id).first():
+            if db.query(Concept).filter(Concept.id == "ml.optimization.learning_rate").first():
+                db.add(TeacherSuggestion(
+                    id="sug-demo-1",
+                    teacher_id=demo_teacher.id,
+                    student_id=demo_stu.id,
+                    concept_id="ml.optimization.learning_rate",
+                    message="Focus on the 7:00–11:20 Learning Rate clip before attempting Gradient Descent so step-size intuition is rock solid.",
+                    priority="high",
+                    is_completed=False,
+                ))
+
+        # Sync PrerequisiteEdge weights
+        concepts = db.query(Concept).filter(Concept.prerequisite_concept_id.isnot(None)).all()
+        for c in concepts:
+            eid = f"edge.{c.prerequisite_concept_id}->{c.id}"
+            if not db.query(PrerequisiteEdge).filter(PrerequisiteEdge.id == eid).first():
+                db.add(PrerequisiteEdge(
+                    id=eid,
+                    prerequisite_concept_id=c.prerequisite_concept_id,
+                    target_concept_id=c.id,
+                    weight=0.85,
+                    is_expert_validated=True,
+                    validated_by="Curriculum Expert",
+                ))
+
+        # Seed demo lecture for ml.optimization (or first available topic) if none exists
+        topic = db.query(Topic).filter(Topic.id == "ml.optimization").first() or db.query(Topic).first()
+        if topic and not db.query(Lecture).filter(Lecture.topic_id == topic.id).first():
+            lec_id = "lec-demo-3b1b-gd"
+            vid = "IHZwWFHWa-w"
+            url = f"https://www.youtube.com/watch?v={vid}"
+            transcript = [
+                {"start": 0.0, "end": 180.0, "text": "We define a cost function (loss function) to measure how poorly the model performs on training data by summing squared errors across examples.", "confidence": 0.96},
+                {"start": 180.0, "end": 420.0, "text": "To minimize the cost function, we compute its gradient — the vector of partial derivatives pointing in the direction of steepest ascent — and step in the negative gradient direction.", "confidence": 0.95},
+                {"start": 420.0, "end": 680.0, "text": "The learning rate controls step size along the negative gradient: too large overshoots the minimum, too small converges slowly.", "confidence": 0.94},
+                {"start": 680.0, "end": 960.0, "text": "Stochastic and mini-batch gradient descent estimate the gradient on subsets of training data to scale optimization efficiently.", "confidence": 0.93},
+            ]
+            lec = Lecture(
+                id=lec_id,
+                topic_id=topic.id,
+                title="Gradient Descent & How Neural Networks Learn (3Blue1Brown)",
+                youtube_video_id=vid,
+                youtube_url=url,
+                duration_seconds=1260.0,
+                transcript_json=transcript,
+                is_whisper_transcribed=True,
+            )
+            db.add(lec)
+            db.flush()
+
+            segment_specs = [
+                (
+                    "ml.optimization.loss_functions",
+                    0.0,
+                    240.0,
+                    "Cost / Loss Functions measure the discrepancy between predicted outputs and true labels.",
+                    transcript[0]["text"],
+                    ["L(y, y_hat) = (1/N) * sum((y_i - y_hat_i)^2)"],
+                ),
+                (
+                    "ml.optimization.learning_rate",
+                    420.0,
+                    680.0,
+                    "Learning Rate (alpha) scales the parameter update step size along the negative gradient.",
+                    transcript[2]["text"],
+                    ["theta_{t+1} = theta_t - alpha * grad(L(theta_t))"],
+                ),
+                (
+                    "ml.optimization.gradient_descent",
+                    180.0,
+                    960.0,
+                    "Gradient Descent iteratively updates parameters opposite the gradient of the loss surface.",
+                    transcript[1]["text"] + " " + transcript[3]["text"],
+                    ["grad_theta J(theta) = [dJ/dtheta_1, ..., dJ/dtheta_n]"],
+                ),
+            ]
+            for cid, t0, t1, summ, exc, formulas in segment_specs:
+                if db.query(Concept).filter(Concept.id == cid).first():
+                    db.add(LectureConceptSegment(
+                        id=f"seg-{cid.split('.')[-1]}",
+                        lecture_id=lec_id,
+                        concept_id=cid,
+                        t_start=t0,
+                        t_end=t1,
+                        summary=summ,
+                        transcript_excerpt=exc,
+                        key_formulas=formulas,
+                        supplementary_resources=[
+                            {"title": f"Jump to {int(t0)}s in Lecture", "url": f"{url}&t={int(t0)}s", "type": "video_clip"}
+                        ],
+                        is_expert_validated=True,
+                    ))
+        db.commit()
+    finally:
+        if close_after:
+            db.close()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { AppShell, type NavTab, type BreadcrumbItem } from './components/AppShell';
 import { DashboardPage } from './pages/DashboardPage';
 import { LearnPage } from './pages/LearnPage';
@@ -7,23 +7,42 @@ import { AssessmentPage } from './pages/AssessmentPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { QualityInspectorPage } from './pages/QualityInspectorPage';
+import { LectureStudioPage } from './pages/LectureStudioPage';
+import { TeacherGraphPage } from './pages/TeacherGraphPage';
+import { NotesPage } from './pages/NotesPage';
+import { AuthPage } from './pages/AuthPage';
+import { useAuth } from './context/AuthContext';
 import type { AssessmentSubmissionResult } from './types';
 
 type ActiveView =
   | 'home'
+  | 'lecture'
+  | 'notes'
   | 'learn'
   | 'study'
   | 'assessment'
   | 'results'
   | 'progress'
+  | 'teacher'
   | 'inspector';
 
 export const App: React.FC = () => {
+  const { user, loading } = useAuth();
   const [currentTab, setCurrentTab] = useState<NavTab>('home');
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [previousView, setPreviousView] = useState<ActiveView>('home');
   const [activeConceptId, setActiveConceptId] = useState<string>('ml.optimization.gradient_descent');
   const [latestResult, setLatestResult] = useState<AssessmentSubmissionResult | null>(null);
+
+  useEffect(() => {
+    if (user?.role === 'teacher') {
+      setCurrentTab('teacher');
+      setActiveView('teacher');
+    } else if (user) {
+      setCurrentTab('home');
+      setActiveView('home');
+    }
+  }, [user?.id, user?.role]);
 
   const handleSelectTab = (tab: NavTab) => {
     setCurrentTab(tab);
@@ -88,6 +107,10 @@ export const App: React.FC = () => {
     switch (activeView) {
       case 'home':
         return [];
+      case 'lecture':
+        return [{ label: 'Lecture Clips' }];
+      case 'notes':
+        return [{ label: 'Study Notes' }];
       case 'learn':
         return [{ label: 'Curriculum & Learn' }];
       case 'study':
@@ -107,12 +130,26 @@ export const App: React.FC = () => {
         ];
       case 'progress':
         return [{ label: 'Progress & Analytics' }];
+      case 'teacher':
+        return [{ label: 'Knowledge Graph & Teacher Dashboard' }];
       case 'inspector':
         return [{ label: 'Quality Inspector' }];
       default:
         return [];
     }
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#0D0D0E] text-[#8c96a8] flex items-center justify-center text-sm">
+        Loading session...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage />;
+  }
 
   return (
     <AppShell
@@ -125,6 +162,20 @@ export const App: React.FC = () => {
           onSelectConcept={handleOpenConceptStudy}
           onStartTest={handleStartTest}
           onBrowseLearn={() => handleSelectTab('learn')}
+        />
+      )}
+
+      {activeView === 'lecture' && (
+        <LectureStudioPage
+          onStartTest={handleStartTest}
+          onOpenConceptStudy={handleOpenConceptStudy}
+        />
+      )}
+
+      {activeView === 'notes' && (
+        <NotesPage
+          onStartTest={handleStartTest}
+          onOpenLecture={() => handleSelectTab('lecture')}
         />
       )}
 
@@ -166,6 +217,10 @@ export const App: React.FC = () => {
           onSelectConcept={handleOpenConceptStudy}
           onStartTest={handleStartTest}
         />
+      )}
+
+      {activeView === 'teacher' && (
+        <TeacherGraphPage onStartTest={handleStartTest} />
       )}
 
       {activeView === 'inspector' && <QualityInspectorPage />}

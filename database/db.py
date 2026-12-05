@@ -69,11 +69,42 @@ def get_db():
 
 
 def migrate_schema():
-    """Widens column types in existing PostgreSQL databases if needed."""
-    if not DATABASE_URL.startswith("sqlite"):
-        from sqlalchemy import text
+    """Widens column types and adds new columns in existing databases if needed."""
+    from sqlalchemy import text
+    if DATABASE_URL.startswith("sqlite"):
+        sqlite_alters = [
+            "ALTER TABLE students ADD COLUMN password_hash VARCHAR(256);",
+            "ALTER TABLE students ADD COLUMN role VARCHAR(32) DEFAULT 'student';",
+            "ALTER TABLE students ADD COLUMN xp INTEGER DEFAULT 0;",
+            "ALTER TABLE students ADD COLUMN level INTEGER DEFAULT 1;",
+            "ALTER TABLE students ADD COLUMN streak_days INTEGER DEFAULT 1;",
+            "ALTER TABLE students ADD COLUMN mistakes_learned_from INTEGER DEFAULT 0;",
+            "ALTER TABLE students ADD COLUMN assigned_teacher_id VARCHAR(128);",
+            "ALTER TABLE student_concept_progress ADD COLUMN bkt_mastery FLOAT DEFAULT 0.15;",
+            "ALTER TABLE student_concept_progress ADD COLUMN baseline_score FLOAT;",
+            "ALTER TABLE student_concept_progress ADD COLUMN communication_score FLOAT;",
+            "ALTER TABLE student_concept_progress ADD COLUMN review_interval_days INTEGER DEFAULT 1;",
+            "ALTER TABLE student_concept_progress ADD COLUMN next_review_at DATETIME;",
+            "ALTER TABLE notes ADD COLUMN student_id VARCHAR(128);",
+            "ALTER TABLE notes ADD COLUMN note_type VARCHAR(32) DEFAULT 'standard';",
+            "ALTER TABLE notes ADD COLUMN is_fact_verified BOOLEAN DEFAULT 1;"
+        ]
+        with engine.begin() as conn:
+            for sql in sqlite_alters:
+                try:
+                    conn.execute(text(sql))
+                except Exception:
+                    pass
+    else:
         alters = [
             "ALTER TABLE students ALTER COLUMN id TYPE VARCHAR(128);",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS password_hash VARCHAR(256);",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS role VARCHAR(32) DEFAULT 'student';",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS xp INTEGER DEFAULT 0;",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS level INTEGER DEFAULT 1;",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS streak_days INTEGER DEFAULT 1;",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS mistakes_learned_from INTEGER DEFAULT 0;",
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS assigned_teacher_id VARCHAR(128);",
             "ALTER TABLE subjects ALTER COLUMN id TYPE VARCHAR(128);",
             "ALTER TABLE subjects ALTER COLUMN name TYPE VARCHAR(256);",
             "ALTER TABLE topics ALTER COLUMN id TYPE VARCHAR(256);",
@@ -92,9 +123,17 @@ def migrate_schema():
             "ALTER TABLE student_concept_progress ALTER COLUMN id TYPE VARCHAR(512);",
             "ALTER TABLE student_concept_progress ALTER COLUMN student_id TYPE VARCHAR(128);",
             "ALTER TABLE student_concept_progress ALTER COLUMN concept_id TYPE VARCHAR(256);",
+            "ALTER TABLE student_concept_progress ADD COLUMN IF NOT EXISTS bkt_mastery FLOAT DEFAULT 0.15;",
+            "ALTER TABLE student_concept_progress ADD COLUMN IF NOT EXISTS baseline_score FLOAT;",
+            "ALTER TABLE student_concept_progress ADD COLUMN IF NOT EXISTS communication_score FLOAT;",
+            "ALTER TABLE student_concept_progress ADD COLUMN IF NOT EXISTS review_interval_days INTEGER DEFAULT 1;",
+            "ALTER TABLE student_concept_progress ADD COLUMN IF NOT EXISTS next_review_at TIMESTAMP;",
             "ALTER TABLE notes ALTER COLUMN id TYPE VARCHAR(512);",
             "ALTER TABLE notes ALTER COLUMN concept_id TYPE VARCHAR(256);",
             "ALTER TABLE notes ALTER COLUMN title TYPE VARCHAR(256);",
+            "ALTER TABLE notes ADD COLUMN IF NOT EXISTS student_id VARCHAR(128);",
+            "ALTER TABLE notes ADD COLUMN IF NOT EXISTS note_type VARCHAR(32) DEFAULT 'standard';",
+            "ALTER TABLE notes ADD COLUMN IF NOT EXISTS is_fact_verified BOOLEAN DEFAULT TRUE;",
             "UPDATE student_concept_progress SET mastery_score = mastery_score / 100.0 WHERE mastery_score > 1.0;"
         ]
         with engine.begin() as conn:

@@ -49,3 +49,12 @@ def generate_custom_note(
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/bundle/{student_id}")
+def get_dynamic_notes_bundle(student_id: str, db: Session = Depends(get_db)):
+    """
+    Returns Weak Knowledge Notes, Strong Knowledge Notes, and Combined Notes
+    grounded in verified curriculum & lecture transcripts R(C).
+    """
+    return NoteService.generate_dynamic_notes_bundle(db=db, student_id=student_id)
