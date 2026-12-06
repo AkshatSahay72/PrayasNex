@@ -127,8 +127,29 @@ class NoteService:
 
         weak_items = []
         strong_items = []
-        all_concepts = db.query(Concept).order_by(Concept.order_index.asc()).all()
-        prog_map = {p.concept_id: p for p in progress_rows}
+        from backend.app.models.schema import StudentSubjectEnrollment, Topic
+
+        enrolled_subject_ids = [
+            row[0]
+            for row in db.query(StudentSubjectEnrollment.subject_id)
+            .filter(
+                StudentSubjectEnrollment.student_id == student_id,
+                StudentSubjectEnrollment.status == "active",
+            )
+            .all()
+        ]
+        all_concepts = (
+            db.query(Concept)
+            .join(Topic, Concept.topic_id == Topic.id)
+            .filter(Topic.subject_id.in_(enrolled_subject_ids))
+            .order_by(Concept.order_index.asc())
+            .all()
+            if enrolled_subject_ids
+            else []
+        )
+        enrolled_cids = {c.id for c in all_concepts}
+        mistakes = [m for m in mistakes if m.concept_id in enrolled_cids]
+        prog_map = {p.concept_id: p for p in progress_rows if p.concept_id in enrolled_cids}
 
         for c in all_concepts:
             p = prog_map.get(c.id)

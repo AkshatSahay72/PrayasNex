@@ -1,7 +1,14 @@
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
 from backend.app.config import settings
-from backend.app.models.schema import Concept, StudentConceptProgress, Note, Topic
+from backend.app.models.schema import (
+    Concept,
+    Note,
+    StudentConceptProgress,
+    StudentSubjectEnrollment,
+    Subject,
+    Topic,
+)
 from backend.app.schemas.api_models import RecommendationItem
 
 
@@ -45,25 +52,83 @@ class AdaptiveService:
             raise ValueError(f"Concept '{concept_id}' not found.")
 
         # Determine status from current score if provided, else from stored progress
+        progress = (
+            db.query(StudentConceptProgress)
+            .filter(
+                StudentConceptProgress.student_id == student_id,
+                StudentConceptProgress.concept_id == concept_id
+            )
+            .first()
+        )
+        attempts_count = progress.attempts_count if progress else 0
         if current_score_pct is not None:
             status = cls.evaluate_score_status(current_score_pct)
+            real_pct = int(round(current_score_pct * 100.0 if current_score_pct <= 1.0 else current_score_pct))
+        elif progress and attempts_count > 0:
+            status = progress.status
+            raw_m = progress.bkt_mastery if progress.bkt_mastery is not None else progress.mastery_score
+            real_pct = int(round((raw_m or 0.0) * 100.0))
         else:
-            progress = (
-                db.query(StudentConceptProgress)
-                .filter(
-                    StudentConceptProgress.student_id == student_id,
-                    StudentConceptProgress.concept_id == concept_id
-                )
-                .first()
-            )
-            status = progress.status if progress else "not_started"
+            status = "not_attempted"
+            real_pct = 0
 
         # Check for study note
         note = db.query(Note).filter(Note.concept_id == concept_id).first()
         note_id = note.id if note else None
 
-        # Scenario 1: Weak Performance (< 50%)
-        if status in ("weak", "not_started"):
+        # Scenario 0: Unattempted concept (never fabricate a score or percentage)
+        if status in ("not_attempted", "not_started"):
+            if concept.prerequisite_concept_id:
+                prereq = db.query(Concept).filter(Concept.id == concept.prerequisite_concept_id).first()
+                prereq_progress = (
+                    db.query(StudentConceptProgress)
+                    .filter(
+                        StudentConceptProgress.student_id == student_id,
+                        StudentConceptProgress.concept_id == concept.prerequisite_concept_id,
+                    )
+                    .first()
+                )
+                prereq_mastered = (
+                    prereq_progress is not None
+                    and prereq_progress.attempts_count > 0
+                    and (prereq_progress.status == "strong" or (prereq_progress.mastery_score or 0.0) >= settings.STRONG_THRESHOLD)
+                )
+                if prereq and not prereq_mastered:
+                    prereq_note = db.query(Note).filter(Note.concept_id == prereq.id).first()
+                    return RecommendationItem(
+                        student_id=student_id,
+                        concept_id=concept.id,
+                        concept_name=concept.name,
+                        status="not_attempted",
+                        action_type="review_prerequisite",
+                        title=f"Start with Prerequisite: {prereq.name}",
+                        recommendation=(
+                            f"You haven't started '{concept.name}' yet. "
+                            f"Begin with its prerequisite '{prereq.name}' to build a solid foundation."
+                        ),
+                        reason=f"'{concept.name}' has not been attempted and depends on '{prereq.name}'.",
+                        recommended_note_id=prereq_note.id if prereq_note else None,
+                        prerequisite_concept_id=prereq.id,
+                        prerequisite_concept_name=prereq.name,
+                    )
+
+            return RecommendationItem(
+                student_id=student_id,
+                concept_id=concept.id,
+                concept_name=concept.name,
+                status="not_attempted",
+                action_type="start_here",
+                title=f"Start Here: {concept.name}",
+                recommendation=(
+                    f"You haven't started '{concept.name}' yet. "
+                    f"Begin with its study guide and a quick practice check."
+                ),
+                reason="You haven't started this concept. Begin with its study guide.",
+                recommended_note_id=note_id,
+            )
+
+        # Scenario 1: Weak Performance (< 50%) with real attempt evidence
+        if status == "weak":
             # Check if concept has a prerequisite
             if concept.prerequisite_concept_id:
                 prereq = db.query(Concept).filter(Concept.id == concept.prerequisite_concept_id).first()
@@ -78,6 +143,7 @@ class AdaptiveService:
 
                 prereq_weak = (
                     prereq_progress is None or
+                    prereq_progress.attempts_count == 0 or
                     prereq_progress.status == "weak" or
                     prereq_progress.mastery_score < settings.WEAK_THRESHOLD
                 )
@@ -92,10 +158,11 @@ class AdaptiveService:
                         action_type="review_prerequisite",
                         title=f"Review Foundation: {prereq.name}",
                         recommendation=(
-                            f"Your performance indicates foundational gaps in the prerequisite concept '{prereq.name}'. "
-                            f"We strongly recommend reviewing '{prereq.name}' before continuing with '{concept.name}'."
+                            f"Your recent performance on '{concept.name}' ({real_pct}% across {max(1, attempts_count)} attempt(s)) "
+                            f"indicates foundational gaps in '{prereq.name}'. "
+                            f"Review '{prereq.name}' before continuing with '{concept.name}'."
                         ),
-                        reason=f"Prerequisite '{prereq.name}' has not reached target mastery threshold ({int(settings.WEAK_THRESHOLD*100)}%).",
+                        reason=f"Prerequisite '{prereq.name}' has not reached target mastery ({int(settings.WEAK_THRESHOLD*100)}%).",
                         recommended_note_id=prereq_note.id if prereq_note else None,
                         prerequisite_concept_id=prereq.id,
                         prerequisite_concept_name=prereq.name
@@ -110,10 +177,10 @@ class AdaptiveService:
                 action_type="review_concept",
                 title=f"Focus Review: {concept.name}",
                 recommendation=(
-                    f"You scored below {int(settings.WEAK_THRESHOLD*100)}% on '{concept.name}'. "
-                    f"Take 5 minutes to read the personalized learning note and practice again to solidify core intuition."
+                    f"You scored {real_pct}% (below {int(settings.WEAK_THRESHOLD*100)}%) on '{concept.name}'. "
+                    f"Take 5 minutes to read the study guide and practice again to solidify core intuition."
                 ),
-                reason="Current concept accuracy is in the weak mastery zone.",
+                reason=f"Mastery is at {real_pct}% across {max(1, attempts_count)} attempt(s), below the {int(settings.WEAK_THRESHOLD*100)}% threshold.",
                 recommended_note_id=note_id
             )
 
@@ -127,10 +194,10 @@ class AdaptiveService:
                 action_type="practice_more",
                 title=f"Strengthen Skills: {concept.name}",
                 recommendation=(
-                    f"Good effort! You're making progress on '{concept.name}' ({int(current_score_pct or 60)}%). "
+                    f"Good effort! You're at {real_pct}% on '{concept.name}' across {max(1, attempts_count)} attempt(s). "
                     f"Complete another quick practice set to reach the {int(settings.STRONG_THRESHOLD*100)}% mastery threshold."
                 ),
-                reason="Performance is developing but requires reinforcement to reach high mastery.",
+                reason=f"Mastery is developing ({real_pct}%), approaching the {int(settings.STRONG_THRESHOLD*100)}% target.",
                 recommended_note_id=note_id
             )
 
@@ -191,54 +258,104 @@ class AdaptiveService:
         student_id: str
     ) -> Optional[RecommendationItem]:
         """
-        Finds the highest priority concept requiring attention for a student.
-        Weak concepts are prioritized first, followed by in-progress ones.
+        Finds the highest priority concept requiring attention for a student,
+        strictly scoped to their actively enrolled subjects.
+        If the student has zero enrollments, returns a 'get_started' recommendation.
         """
-        # Look for weakest concept progress first
+        enrolled_subject_ids = [
+            row[0]
+            for row in db.query(StudentSubjectEnrollment.subject_id)
+            .filter(
+                StudentSubjectEnrollment.student_id == student_id,
+                StudentSubjectEnrollment.status == "active",
+            )
+            .all()
+        ]
+        if not enrolled_subject_ids:
+            return RecommendationItem(
+                student_id=student_id,
+                concept_id=None,
+                concept_name=None,
+                mastery=0.0,
+                status="get_started",
+                action_type="get_started",
+                title="Choose what to learn",
+                recommendation="You haven't enrolled in any subjects yet. Generate a personalized subject with AI or browse the catalog to get started.",
+                reason="No active subject enrollments yet.",
+                actions=[
+                    {"id": "generate_ai", "label": "Generate Subject with AI", "action": "open_ai_generator"},
+                    {"id": "browse_catalog", "label": "Browse Catalog", "action": "open_catalog"},
+                ],
+            )
+
+        enrolled_concepts = (
+            db.query(Concept)
+            .join(Topic, Concept.topic_id == Topic.id)
+            .join(Subject, Topic.subject_id == Subject.id)
+            .filter(Subject.id.in_(enrolled_subject_ids), Subject.status == "active")
+            .order_by(Concept.order_index.asc())
+            .all()
+        )
+        if not enrolled_concepts:
+            return None
+
+        enrolled_concept_ids = {c.id for c in enrolled_concepts}
+
+        # Look for weakest attempted concept progress in enrolled subjects
         weakest = (
             db.query(StudentConceptProgress)
             .filter(
                 StudentConceptProgress.student_id == student_id,
-                StudentConceptProgress.status == "weak"
+                StudentConceptProgress.concept_id.in_(enrolled_concept_ids),
+                StudentConceptProgress.attempts_count > 0,
+                StudentConceptProgress.status == "weak",
             )
             .order_by(StudentConceptProgress.mastery_score.asc(), StudentConceptProgress.last_updated.desc())
             .first()
         )
-
         if weakest:
             return cls.generate_recommendation(
                 db,
                 student_id=student_id,
                 concept_id=weakest.concept_id,
-                current_score_pct=weakest.mastery_score * 100.0
+                current_score_pct=weakest.mastery_score * 100.0,
             )
 
-        # Next look for concepts needing practice
+        # Next look for attempted concepts needing practice
         needs_practice = (
             db.query(StudentConceptProgress)
             .filter(
                 StudentConceptProgress.student_id == student_id,
-                StudentConceptProgress.status == "needs_practice"
+                StudentConceptProgress.concept_id.in_(enrolled_concept_ids),
+                StudentConceptProgress.attempts_count > 0,
+                StudentConceptProgress.status == "needs_practice",
             )
             .order_by(StudentConceptProgress.mastery_score.asc())
             .first()
         )
-
         if needs_practice:
             return cls.generate_recommendation(
                 db,
                 student_id=student_id,
                 concept_id=needs_practice.concept_id,
-                current_score_pct=needs_practice.mastery_score * 100.0
+                current_score_pct=needs_practice.mastery_score * 100.0,
             )
 
-        # Fallback to first available concept in database
-        first_concept = db.query(Concept).order_by(Concept.order_index.asc()).first()
-        if first_concept:
-            return cls.generate_recommendation(
-                db,
-                student_id=student_id,
-                concept_id=first_concept.id
+        # Next: first unattempted concept in enrolled subjects (preferring ones without unmet prereqs)
+        attempted_cids = {
+            p.concept_id
+            for p in db.query(StudentConceptProgress.concept_id)
+            .filter(
+                StudentConceptProgress.student_id == student_id,
+                StudentConceptProgress.concept_id.in_(enrolled_concept_ids),
+                StudentConceptProgress.attempts_count > 0,
             )
+            .all()
+        }
+        unattempted = [c for c in enrolled_concepts if c.id not in attempted_cids]
+        if unattempted:
+            no_prereq = next((c for c in unattempted if not c.prerequisite_concept_id), unattempted[0])
+            return cls.generate_recommendation(db, student_id=student_id, concept_id=no_prereq.id)
 
-        return None
+        # Fallback: all enrolled concepts attempted & strong -> advance_next on the first
+        return cls.generate_recommendation(db, student_id=student_id, concept_id=enrolled_concepts[-1].id)

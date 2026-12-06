@@ -9,7 +9,7 @@ from typing import Optional, Dict, Any
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
-from backend.app.models.schema import Student, StudentPreference
+from backend.app.models.schema import Student, StudentPreference, StudentSubjectEnrollment, Subject
 
 
 class AuthService:
@@ -73,6 +73,14 @@ class AuthService:
             return None
 
     @classmethod
+    def generate_invite_code(cls, db: Session) -> str:
+        for _ in range(10):
+            code = f"PRY-{uuid.uuid4().hex[:6].upper()}"
+            if not db.query(Student).filter(Student.invite_code == code).first():
+                return code
+        return f"PRY-{uuid.uuid4().hex[:8].upper()}"
+
+    @classmethod
     def register_student(
         cls,
         db: Session,
@@ -80,11 +88,13 @@ class AuthService:
         email: str,
         password: str,
         role: str = "student",
+        bio: Optional[str] = None,
+        learning_goal: Optional[str] = None,
     ) -> Dict[str, Any]:
         norm_email = email.strip().lower()
         existing = db.query(Student).filter(Student.email == norm_email).first()
         if existing:
-            raise ValueError("An account with this email already exists.")
+            raise ValueError("DUPLICATE_EMAIL: An account with this email already exists.")
 
         clean_role = role if role in ("student", "teacher") else "student"
         student = Student(
@@ -93,6 +103,14 @@ class AuthService:
             email=norm_email,
             password_hash=cls.hash_password(password),
             role=clean_role,
+            xp=0,
+            level=1,
+            streak_days=0,
+            longest_streak=0,
+            mistakes_learned_from=0,
+            invite_code=cls.generate_invite_code(db) if clean_role == "teacher" else None,
+            bio=bio.strip() if bio else None,
+            learning_goal=learning_goal.strip() if learning_goal else None,
         )
         db.add(student)
         db.flush()
@@ -113,7 +131,6 @@ class AuthService:
         if not student:
             raise ValueError("Invalid email or password.")
 
-        # Support demo student login with 'demo1234' if password_hash wasn't set on seed
         if student.id == "demo-student-1" and not student.password_hash:
             if password != "demo1234":
                 raise ValueError("Invalid email or password.")
@@ -127,6 +144,35 @@ class AuthService:
         }
 
     @classmethod
+    def _ensure_demo_enrollments(cls, db: Session, student_id: str) -> None:
+        seeded_subjects = (
+            db.query(Subject)
+            .filter(Subject.source == "seeded", Subject.status == "active", Subject.visibility == "public")
+            .all()
+        )
+        existing_ids = {
+            e.subject_id
+            for e in db.query(StudentSubjectEnrollment.subject_id)
+            .filter(StudentSubjectEnrollment.student_id == student_id)
+            .all()
+        }
+        added = False
+        for subj in seeded_subjects:
+            if subj.id not in existing_ids:
+                db.add(
+                    StudentSubjectEnrollment(
+                        id=f"enr-{uuid.uuid4().hex[:10]}",
+                        student_id=student_id,
+                        subject_id=subj.id,
+                        source="catalog",
+                        status="active",
+                    )
+                )
+                added = True
+        if added:
+            db.commit()
+
+    @classmethod
     def demo_login(cls, db: Session) -> Dict[str, Any]:
         student = db.query(Student).filter(Student.id == "demo-student-1").first()
         if not student:
@@ -135,10 +181,15 @@ class AuthService:
                 name="Alex Rivera",
                 email="alex@example.edu",
                 role="student",
+                xp=0,
+                level=1,
+                streak_days=0,
+                longest_streak=0,
             )
             db.add(student)
             db.commit()
             db.refresh(student)
+        cls._ensure_demo_enrollments(db, student.id)
         return {
             "access_token": cls.create_access_token(student),
             "token_type": "bearer",
@@ -154,10 +205,27 @@ class AuthService:
                 name="Demo Instructor",
                 email="teacher@prayasnex.edu",
                 role="teacher",
+                xp=0,
+                level=1,
+                streak_days=0,
+                longest_streak=0,
+                invite_code=cls.generate_invite_code(db),
             )
             db.add(teacher)
             db.commit()
             db.refresh(teacher)
+        elif not teacher.invite_code:
+            teacher.invite_code = cls.generate_invite_code(db)
+            db.commit()
+            db.refresh(teacher)
+
+        demo_student = db.query(Student).filter(Student.id == "demo-student-1").first()
+        if demo_student:
+            if not demo_student.assigned_teacher_id:
+                demo_student.assigned_teacher_id = teacher.id
+                db.commit()
+            cls._ensure_demo_enrollments(db, demo_student.id)
+
         return {
             "access_token": cls.create_access_token(teacher),
             "token_type": "bearer",
@@ -173,7 +241,11 @@ class AuthService:
             "role": student.role or "student",
             "xp": student.xp or 0,
             "level": student.level or 1,
-            "streak_days": student.streak_days or 1,
+            "streak_days": student.streak_days or 0,
+            "longest_streak": student.longest_streak or 0,
             "mistakes_learned_from": student.mistakes_learned_from or 0,
             "assigned_teacher_id": student.assigned_teacher_id,
+            "invite_code": student.invite_code if (student.role or "student") == "teacher" else None,
+            "bio": student.bio,
+            "learning_goal": student.learning_goal,
         }

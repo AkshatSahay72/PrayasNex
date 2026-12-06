@@ -5,17 +5,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from database.db import Base, engine, SessionLocal, migrate_schema
 from database.seed import seed_database, seed_demo_lecture_if_missing
 from backend.app.config import settings
+from backend.app.core.errors import register_exception_handlers
 from backend.app.models.schema import Student
 from backend.app.routers import (
     auth,
     subjects,
     concepts,
     assessments,
+    assignments,
     recommendations,
     notes,
+    notifications,
     lectures,
     voice,
     mistakes,
+    doubts,
+    rooms,
     teacher,
 )
 
@@ -53,15 +58,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Adaptive Learning Platform API",
-    description="Prototype API for concept-based adaptive learning, secure assessments, and rule-based pedagogical recommendations.",
-    version="1.0.0",
+    description="API for concept-based adaptive learning, dynamic AI curriculum generation, secure assessments, and teacher mentorship.",
+    version="2.0.0",
     lifespan=lifespan
 )
 
-# Configure CORS for frontend access (supporting localhost, custom domains, and Vercel deployments)
+register_exception_handlers(app)
+
+# Configure CORS strictly from configured origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.ENVIRONMENT == "development" or "*" in settings.cors_origins_list else settings.cors_origins_list,
+    allow_origins=settings.cors_origins_list,
     allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
@@ -70,6 +77,18 @@ app.add_middleware(
 
 # Register Routers
 app.include_router(auth.router)
+app.include_router(notifications.router)
+app.include_router(assignments.student_assignments_router)
+app.include_router(assignments.teacher_assignments_router)
+app.include_router(doubts.student_doubts_router)
+app.include_router(doubts.teacher_doubts_router)
+app.include_router(subjects.students_me_router)
+app.include_router(teacher.students_teacher_router)
+app.include_router(rooms.students_rooms_router)
+app.include_router(rooms.rooms_router)
+app.include_router(rooms.directory_router)
+app.include_router(rooms.teacher_rooms_router)
+app.include_router(subjects.catalog_router)
 app.include_router(subjects.router)
 app.include_router(concepts.router)
 app.include_router(assessments.router)

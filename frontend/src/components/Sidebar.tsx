@@ -4,9 +4,11 @@ import {
   BookOpen,
   CalendarClock,
   CheckSquare,
+  ClipboardList,
   Download,
   FileText,
   GitBranch,
+  HelpCircle,
   Home,
   Layers,
   Lightbulb,
@@ -16,6 +18,7 @@ import {
   RotateCcw,
   Settings,
   TrendingUp,
+  UserPlus,
   Users,
   Video,
   AlertTriangle,
@@ -33,6 +36,10 @@ export type StudentNavTab =
   | 'smart_revision'
   | 'my_notes'
   | 'achievements'
+  | 'todo'
+  | 'doubts'
+  | 'my_rooms'
+  | 'find_teacher'
   | 'settings';
 
 export type TeacherNavTab =
@@ -45,7 +52,10 @@ export type TeacherNavTab =
   | 'teacher_voice_review'
   | 'teacher_graph'
   | 'teacher_exports'
-  | 'teacher_settings';
+  | 'teacher_settings'
+  | 'teacher_rooms'
+  | 'teacher_assignments'
+  | 'teacher_doubts';
 
 export type NavTab = StudentNavTab | TeacherNavTab;
 
@@ -67,6 +77,10 @@ export const STUDENT_NAV_ITEMS: NavItemConfig[] = [
   { id: 'smart_revision', label: 'Smart Revision', icon: CalendarClock },
   { id: 'my_notes', label: 'My Notes', icon: FileText },
   { id: 'achievements', label: 'Achievements', icon: Award },
+  { id: 'todo', label: 'To-Do', icon: ClipboardList },
+  { id: 'doubts', label: 'My Doubts', icon: HelpCircle },
+  { id: 'my_rooms', label: 'My Rooms', icon: Layers },
+  { id: 'find_teacher', label: 'Find a Teacher', icon: UserPlus },
   { id: 'settings', label: 'Profile & Settings', icon: Settings },
 ];
 
@@ -81,6 +95,9 @@ export const TEACHER_NAV_ITEMS: NavItemConfig[] = [
   { id: 'teacher_graph', label: 'Knowledge Graph Validation', icon: GitBranch },
   { id: 'teacher_exports', label: 'Research Exports', icon: Download },
   { id: 'teacher_settings', label: 'Settings', icon: Settings },
+  { id: 'teacher_rooms', label: 'Rooms', icon: Layers },
+  { id: 'teacher_assignments', label: 'Assignments', icon: ClipboardList },
+  { id: 'teacher_doubts', label: 'Doubts Inbox', icon: HelpCircle },
 ];
 
 interface SidebarProps {

@@ -2,16 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
+  Copy,
   GitBranch,
   Mic,
   RefreshCw,
+  Sparkles,
   TrendingUp,
   Users,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import type {
   ClassBottleneckItem,
+  RoomSummary,
   TeacherOverviewData,
   TeacherStudentRow,
 } from '../../types';
@@ -30,26 +35,36 @@ export const TeacherOverviewPage: React.FC<TeacherOverviewPageProps> = ({
   onInspectStudent,
 }) => {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const teacherId = user?.id || 'teacher-demo-1';
 
   const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
   const [students, setStudents] = useState<TeacherStudentRow[]>([]);
   const [bottlenecks, setBottlenecks] = useState<ClassBottleneckItem[]>([]);
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [selectedRoomId, setSelectedRoomId] = useState<string>('');
+  const [inviteCode, setInviteCode] = useState<string>('');
+  const [copiedCode, setCopiedCode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (roomIdParam?: string) => {
+    const rid = roomIdParam !== undefined ? roomIdParam : selectedRoomId;
     try {
       setLoading(true);
       setError(null);
-      const [ov, stus, bns] = await Promise.all([
-        apiClient.getTeacherOverview(),
-        apiClient.getTeacherStudents().catch(() => []),
-        apiClient.getClassBottlenecks().catch(() => []),
+      const [ov, stus, bns, inv, rms] = await Promise.all([
+        apiClient.getTeacherOverview(rid || undefined),
+        apiClient.getTeacherStudents(undefined, rid || undefined).catch(() => []),
+        apiClient.getClassBottlenecks(rid || undefined).catch(() => []),
+        apiClient.getTeacherInviteCode().catch(() => null),
+        apiClient.getTeacherRooms(false).catch(() => []),
       ]);
       setOverview(ov);
       setStudents(stus);
       setBottlenecks(bns);
+      setRooms(rms);
+      setInviteCode(inv?.invite_code || ov?.invite_code || '');
     } catch (err: any) {
       setError(err?.message || 'Failed to load teacher overview.');
     } finally {
@@ -58,8 +73,8 @@ export const TeacherOverviewPage: React.FC<TeacherOverviewPageProps> = ({
   };
 
   useEffect(() => {
-    loadData();
-  }, [teacherId]);
+    loadData(selectedRoomId);
+  }, [teacherId, selectedRoomId]);
 
   const stats = useMemo(() => {
     const assigned = students.filter((s) => s.assigned_teacher_id === teacherId);
@@ -90,7 +105,7 @@ export const TeacherOverviewPage: React.FC<TeacherOverviewPageProps> = ({
       <EmptyState
         title="Unable to load Teacher Overview"
         description={error || 'Please check the backend connection.'}
-        action={<PrimaryButton onClick={loadData}>Retry</PrimaryButton>}
+        action={<PrimaryButton onClick={() => loadData()}>Retry</PrimaryButton>}
       />
     );
   }
@@ -111,9 +126,24 @@ export const TeacherOverviewPage: React.FC<TeacherOverviewPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {rooms.length > 0 && (
+            <select
+              aria-label="Filter overview by room"
+              value={selectedRoomId}
+              onChange={(e) => setSelectedRoomId(e.target.value)}
+              className="rounded-xl border border-[var(--pn-border)] bg-[var(--pn-surface)] px-3 py-1.5 text-xs font-medium text-[var(--pn-text)]"
+            >
+              <option value="">All rooms</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          )}
           <SecondaryButton
             size="sm"
-            onClick={loadData}
+            onClick={() => loadData()}
             leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
           >
             Refresh
@@ -127,6 +157,44 @@ export const TeacherOverviewPage: React.FC<TeacherOverviewPageProps> = ({
           </PrimaryButton>
         </div>
       </header>
+
+      {/* Onboarding Card for new teachers with 0 students */}
+      {students.length === 0 && (
+        <DashboardCard
+          title="Share your invite code with students"
+          subtitle="Your roster is empty. Students can link to you using your unique invite code, and you can create or assign subjects anytime."
+          tone="cream"
+        >
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            {inviteCode && (
+              <div className="inline-flex items-center gap-2 rounded-xl border border-[#E7ECF2] bg-white px-3.5 py-2">
+                <span className="text-xs font-medium text-[#64748B]">Invite Code:</span>
+                <code className="font-mono text-sm font-bold text-[#243B53]">{inviteCode}</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(inviteCode);
+                    setCopiedCode(true);
+                    showToast('Invite code copied!', { variant: 'success' });
+                    setTimeout(() => setCopiedCode(false), 2000);
+                  }}
+                  className="ml-1 rounded-lg p-1 text-[#3B82F6] hover:bg-[#EAF3FF]"
+                  title="Copy invite code"
+                >
+                  {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                </button>
+              </div>
+            )}
+            <PrimaryButton
+              size="sm"
+              leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+              onClick={() => onNavigateTab('teacher_students')}
+            >
+              View Student Roster
+            </PrimaryButton>
+          </div>
+        </DashboardCard>
+      )}
 
       {/* Metrics */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

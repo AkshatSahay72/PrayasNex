@@ -308,6 +308,7 @@ class VoiceEvaluationService:
             abstained=abstained,
             needs_human_review=needs_human_review,
             academic_score=academic_score,
+            original_academic_score=academic_score,
             communication_score=comm_eval["communication_score"],
             grammar_metrics=comm_eval["metrics"],
             grammar_errors=comm_eval["errors"],

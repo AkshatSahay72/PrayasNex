@@ -1,18 +1,39 @@
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+import uuid
+from datetime import datetime, timezone
+from typing import List
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
+
 from database.db import get_db
-from backend.app.models.schema import Question, Concept
+from backend.app.core.deps import get_current_user, require_enrolled_in_subject, sanitize_text
+from backend.app.core.errors import AppError
+from backend.app.models.schema import (
+    Attempt,
+    Concept,
+    PracticeSession,
+    Question,
+    Student,
+    StudentConceptProgress,
+    Subject,
+)
 from backend.app.schemas.api_models import (
-    SecureQuestionResponse,
+    AIQuestionValidationResult,
     AssessmentSubmissionRequest,
     AssessmentSubmissionResult,
+    CreateQuestionRequest,
+    DiagnosticConceptBreakdown,
+    DiagnosticResult,
     GenerateQuestionRequest,
+    OptionItem,
+    PracticeSessionResponse,
+    PracticeSessionSummaryResponse,
     QuestionDetail,
-    AIQuestionValidationResult
+    SecureQuestionResponse,
+    StartPracticeSessionRequest,
+    SubmitDiagnosticRequest,
 )
-from backend.app.services.assessment_service import AssessmentService
 from backend.app.services.ai_service import AIService
+from backend.app.services.assessment_service import AssessmentService
 from backend.app.validators.question_validator import QuestionValidator
 
 router = APIRouter(prefix="/api/assessments", tags=["Assessments & Questions"])
@@ -20,98 +41,186 @@ router = APIRouter(prefix="/api/assessments", tags=["Assessments & Questions"])
 
 @router.get("/questions", response_model=List[SecureQuestionResponse])
 def get_assessment_questions(
-    concept_id: str = Query(..., description="The structured concept ID e.g. 'ml.optimization.gradient_descent'"),
+    concept_id: str = Query(..., description="Target concept ID"),
     limit: int = Query(5, ge=1, le=10),
-    db: Session = Depends(get_db)
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """
-    Returns questions for active assessment with CORRECT ANSWERS AND EXPLANATIONS STRIPPED.
-    Frontend only receives options and question text.
-    """
+    """Returns questions with CORRECT ANSWERS AND EXPLANATIONS STRIPPED, ranked by information gain."""
+    concept = db.query(Concept).filter(Concept.id == concept_id).first()
+    if not concept:
+        raise AppError(404, f"Concept '{concept_id}' not found.", "CONCEPT_NOT_FOUND")
+    if concept.topic and concept.topic.subject:
+        require_enrolled_in_subject(db, current_user, concept.topic.subject)
     try:
-        return AssessmentService.get_assessment_questions(db=db, concept_id=concept_id, limit=limit)
+        return AssessmentService.get_assessment_questions(
+            db=db,
+            concept_id=concept_id,
+            limit=limit,
+            student_id=current_user.id,
+        )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise AppError(404, str(e), "CONCEPT_NOT_FOUND")
+
+
+@router.post("/sessions", response_model=PracticeSessionResponse)
+def start_practice_session(
+    req: StartPracticeSessionRequest,
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Starts a tracked practice or revision session for the authenticated student."""
+    concept = db.query(Concept).filter(Concept.id == req.concept_id).first()
+    if not concept:
+        raise AppError(404, f"Concept '{req.concept_id}' not found.", "CONCEPT_NOT_FOUND")
+    if concept.topic and concept.topic.subject:
+        require_enrolled_in_subject(db, current_user, concept.topic.subject)
+    try:
+        session = AssessmentService.start_practice_session(
+            db=db,
+            student_id=current_user.id,
+            concept_id=req.concept_id,
+            mode=req.mode,
+            limit=req.limit,
+        )
+        concept = db.query(Concept).filter(Concept.id == req.concept_id).first()
+        qs = db.query(Question).filter(Question.id.in_(session.question_ids)).all()
+        q_map = {q.id: q for q in qs}
+        ordered_qs = [
+            SecureQuestionResponse(
+                id=q_map[qid].id,
+                concept_id=q_map[qid].concept_id,
+                concept_name=concept.name if concept else req.concept_id,
+                question_text=q_map[qid].question_text,
+                options=[OptionItem(id=o["id"], text=o["text"]) for o in q_map[qid].options],
+                difficulty=q_map[qid].difficulty or "medium",
+                tags=q_map[qid].tags if isinstance(q_map[qid].tags, list) else None,
+            )
+            for qid in session.question_ids
+            if qid in q_map
+        ]
+        return PracticeSessionResponse(
+            session_id=session.id,
+            concept_id=session.concept_id,
+            concept_name=concept.name if concept else session.concept_id,
+            mode=session.mode,
+            questions=ordered_qs,
+            created_at=session.created_at,
+        )
+    except ValueError as e:
+        raise AppError(404, str(e), "SESSION_START_FAILED")
+
+
+@router.get("/sessions/{session_id}", response_model=PracticeSessionSummaryResponse)
+def get_practice_session_summary(
+    session_id: str,
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns summary of a practice or revision session owned by the authenticated user."""
+    sess = db.query(PracticeSession).filter(PracticeSession.id == session_id).first()
+    if not sess:
+        raise AppError(404, "Practice session not found.", "SESSION_NOT_FOUND")
+    if sess.student_id != current_user.id and (current_user.role or "student") != "teacher":
+        raise AppError(403, "You do not have access to this practice session.", "FORBIDDEN")
+    concept = db.query(Concept).filter(Concept.id == sess.concept_id).first()
+    return PracticeSessionSummaryResponse(
+        session_id=sess.id,
+        concept_id=sess.concept_id,
+        concept_name=concept.name if concept else sess.concept_id,
+        mode=sess.mode,
+        total_questions=sess.total_questions,
+        correct_count=sess.correct_count,
+        score_percentage=sess.score_percentage,
+        completed=sess.completed,
+        created_at=sess.created_at,
+        completed_at=sess.completed_at,
+    )
 
 
 @router.post("/submit", response_model=AssessmentSubmissionResult)
 def submit_assessment(
     submission: AssessmentSubmissionRequest,
-    db: Session = Depends(get_db)
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """
-    Evaluates submitted student answers, updates concept progress, and returns
-    full results with post-submission feedback and adaptive next action.
-    """
+    """Evaluates submitted answers for the authenticated user (ignoring body student_id)."""
+    concept = db.query(Concept).filter(Concept.id == submission.concept_id).first()
+    if not concept:
+        raise AppError(404, f"Concept '{submission.concept_id}' not found.", "CONCEPT_NOT_FOUND")
+    if concept.topic and concept.topic.subject:
+        require_enrolled_in_subject(db, current_user, concept.topic.subject)
     try:
-        return AssessmentService.submit_and_evaluate_assessment(db=db, submission=submission)
+        secure_sub = AssessmentSubmissionRequest(
+            student_id=current_user.id,
+            concept_id=submission.concept_id,
+            session_id=submission.session_id,
+            answers=submission.answers,
+        )
+        return AssessmentService.submit_and_evaluate_assessment(db=db, submission=secure_sub)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise AppError(400, str(e), "SUBMISSION_ERROR")
 
 
 @router.post("/generate-question", response_model=QuestionDetail)
 def generate_ai_question(
     req: GenerateQuestionRequest,
-    persist: bool = Query(False, description="Whether to persist the generated question if valid"),
-    db: Session = Depends(get_db)
+    persist: bool = Query(False),
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """
-    Generates an MCQ using the isolated AI service, runs ExamBuddy validation rules,
-    and returns the structured question or verified fallback.
-    """
+    """Generates and validates an MCQ via Groq."""
     concept = db.query(Concept).filter(Concept.id == req.concept_id).first()
     concept_name = concept.name if concept else req.concept_id
 
-    question_detail, is_ai, msg = AIService.generate_question(
+    question_detail, _, _ = AIService.generate_question(
         concept_id=req.concept_id,
         concept_name=concept_name,
         subject=req.subject or "Machine Learning",
         topic=req.topic or "Optimization",
-        difficulty=req.difficulty or "medium"
+        difficulty=req.difficulty or "medium",
     )
 
     if persist:
         options_json = [{"id": o.id, "text": o.text} for o in question_detail.options]
-        new_q = Question(
-            id=question_detail.id,
-            concept_id=question_detail.concept_id,
-            question_text=question_detail.question_text,
-            options=options_json,
-            correct_option=question_detail.correct_option,
-            explanation=question_detail.explanation,
-            difficulty=question_detail.difficulty,
-            is_ai_generated=question_detail.is_ai_generated,
-            is_validated=True
+        db.add(
+            Question(
+                id=question_detail.id,
+                concept_id=question_detail.concept_id,
+                question_text=sanitize_text(question_detail.question_text),
+                options=options_json,
+                correct_option=question_detail.correct_option,
+                explanation=sanitize_text(question_detail.explanation),
+                difficulty=question_detail.difficulty,
+                is_ai_generated=question_detail.is_ai_generated,
+                is_validated=True,
+            )
         )
-        db.add(new_q)
         db.commit()
 
     return question_detail
 
 
 @router.post("/validate-question", response_model=AIQuestionValidationResult)
-def validate_custom_question(question_payload: dict):
-    """
-    API endpoint for checking a question against ExamBuddy failure rules.
-    """
+def validate_custom_question(
+    question_payload: dict,
+    current_user: Student = Depends(get_current_user),
+):
+    """Checks a question payload against ExamBuddy quality rules."""
     is_valid, errors = QuestionValidator.validate(question_payload)
-    return AIQuestionValidationResult(
-        is_valid=is_valid,
-        errors=errors
-    )
-
-
-from backend.app.schemas.api_models import CreateQuestionRequest
-import uuid
-from datetime import datetime, timezone
+    return AIQuestionValidationResult(is_valid=is_valid, errors=errors)
 
 
 @router.post("/questions", response_model=QuestionDetail)
-def create_question(req: CreateQuestionRequest, db: Session = Depends(get_db)):
+def create_question(
+    req: CreateQuestionRequest,
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Creates a validated question for a concept."""
     concept = db.query(Concept).filter(Concept.id == req.concept_id).first()
     if not concept:
-        raise HTTPException(status_code=404, detail="Concept not found")
+        raise AppError(404, "Concept not found", "CONCEPT_NOT_FOUND")
 
     payload_dict = {
         "question": req.question_text,
@@ -119,24 +228,23 @@ def create_question(req: CreateQuestionRequest, db: Session = Depends(get_db)):
         "correct_option": req.correct_option,
         "explanation": req.explanation,
         "concept_id": req.concept_id,
-        "difficulty": req.difficulty or "medium"
+        "difficulty": req.difficulty or "medium",
     }
-
     is_valid, errors = QuestionValidator.validate(payload_dict, expected_concept_id=req.concept_id)
     if not is_valid:
-        raise HTTPException(status_code=400, detail=f"Validation failed: {', '.join(errors)}")
+        raise AppError(400, f"Validation failed: {', '.join(errors)}", "QUESTION_INVALID")
 
     new_q = Question(
         id=f"q-{uuid.uuid4().hex[:10]}",
         concept_id=req.concept_id,
-        question_text=req.question_text.strip(),
-        options=[{"id": o.id, "text": o.text} for o in req.options],
+        question_text=sanitize_text(req.question_text),
+        options=[{"id": o.id, "text": sanitize_text(o.text)} for o in req.options],
         correct_option=req.correct_option.strip().upper(),
-        explanation=req.explanation.strip(),
+        explanation=sanitize_text(req.explanation),
         difficulty=req.difficulty or "medium",
         is_ai_generated=False,
         is_validated=True,
-        created_at=datetime.now(timezone.utc)
+        created_at=datetime.now(timezone.utc),
     )
     db.add(new_q)
     db.commit()
@@ -151,37 +259,25 @@ def create_question(req: CreateQuestionRequest, db: Session = Depends(get_db)):
         explanation=new_q.explanation,
         difficulty=new_q.difficulty,
         is_ai_generated=False,
-        is_validated=True
+        is_validated=True,
     )
-
-
-from backend.app.schemas.api_models import (
-    SubmitDiagnosticRequest,
-    DiagnosticResult,
-    DiagnosticConceptBreakdown,
-    SecureQuestionResponse,
-    OptionItem
-)
-from backend.app.models.schema import Subject, Attempt, StudentConceptProgress
 
 
 @router.get("/diagnostic", response_model=List[SecureQuestionResponse])
 def get_subject_diagnostic_questions(
-    subject_id: str = Query(..., description="Target Subject ID for diagnostic baseline test"),
-    db: Session = Depends(get_db)
+    subject_id: str = Query(..., description="Target Subject ID"),
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """
-    Fetches a representative diagnostic baseline assessment spanning all concepts
-    under a subject (1-2 questions per concept).
-    """
+    """Fetches a diagnostic baseline assessment spanning concepts under a subject."""
     subj = db.query(Subject).filter(Subject.id == subject_id).first()
     if not subj:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise AppError(404, "Subject not found", "SUBJECT_NOT_FOUND")
+    require_enrolled_in_subject(db, current_user, subj)
 
-    diagnostic_questions = []
+    diagnostic_questions: List[SecureQuestionResponse] = []
     for topic in subj.topics:
         for concept in topic.concepts:
-            # Grab up to 2 questions for this concept
             qs = (
                 db.query(Question)
                 .filter(Question.concept_id == concept.id)
@@ -197,38 +293,33 @@ def get_subject_diagnostic_questions(
                         concept_name=f"{concept.name} ({topic.name})",
                         question_text=q.question_text,
                         options=[OptionItem(id=opt["id"], text=opt["text"]) for opt in q.options],
-                        difficulty=q.difficulty
+                        difficulty=q.difficulty,
                     )
                 )
 
     if not diagnostic_questions:
-        raise HTTPException(status_code=400, detail="No questions available for this subject's concepts yet.")
-
+        raise AppError(400, "No questions available for this subject's concepts yet.", "NO_QUESTIONS")
     return diagnostic_questions
-
 
 
 @router.post("/submit-diagnostic", response_model=DiagnosticResult)
 def submit_diagnostic_test(
     req: SubmitDiagnosticRequest,
-    db: Session = Depends(get_db)
+    current_user: Student = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """
-    Evaluates a full subject diagnostic test, evaluates prior knowledge per concept,
-    updates each concept's StudentConceptProgress, and diagnoses weak vs strong areas.
-    """
+    """Evaluates a subject diagnostic test for the authenticated student."""
+    student_id = current_user.id
     subj = db.query(Subject).filter(Subject.id == req.subject_id).first()
     if not subj:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise AppError(404, "Subject not found", "SUBJECT_NOT_FOUND")
+    require_enrolled_in_subject(db, current_user, subj)
 
-    # Map answers by question_id
     answers_map = {a.question_id: a for a in req.answers}
     question_ids = list(answers_map.keys())
-
-    db_questions = db.query(Question).filter(Question.id.in_(question_ids)).all()
+    db_questions = db.query(Question).filter(Question.id.in_(question_ids)).all() if question_ids else []
     db_questions_by_id = {q.id: q for q in db_questions}
 
-    # Group results by concept_id
     concept_evals = {}
     total_correct = 0
     now = datetime.now(timezone.utc)
@@ -237,11 +328,9 @@ def submit_diagnostic_test(
         q = db_questions_by_id.get(a.question_id)
         if not q:
             continue
-
-        is_correct = (a.selected_option.strip().upper() == q.correct_option.strip().upper())
+        is_correct = a.selected_option.strip().upper() == q.correct_option.strip().upper()
         if is_correct:
             total_correct += 1
-
         cid = q.concept_id
         if cid not in concept_evals:
             concept_evals[cid] = {"total": 0, "correct": 0}
@@ -249,19 +338,18 @@ def submit_diagnostic_test(
         if is_correct:
             concept_evals[cid]["correct"] += 1
 
-        # Record attempt
-        attempt = Attempt(
-            id=f"att-{uuid.uuid4().hex[:10]}",
-            student_id=req.student_id,
-            question_id=q.id,
-            concept_id=q.concept_id,
-            selected_option=a.selected_option.strip().upper(),
-            is_correct=is_correct,
-            created_at=now
+        db.add(
+            Attempt(
+                id=f"att-{uuid.uuid4().hex[:10]}",
+                student_id=student_id,
+                question_id=q.id,
+                concept_id=q.concept_id,
+                selected_option=a.selected_option.strip().upper(),
+                is_correct=is_correct,
+                created_at=now,
+            )
         )
-        db.add(attempt)
 
-    # Process each concept's mastery and update DB
     breakdowns = []
     weak_count = 0
     strong_count = 0
@@ -273,11 +361,7 @@ def submit_diagnostic_test(
             eval_data = concept_evals.get(concept.id, {"total": 0, "correct": 0})
             c_total = eval_data["total"]
             c_correct = eval_data["correct"]
-
-            if c_total > 0:
-                pct = round((c_correct / c_total) * 100.0, 1)
-            else:
-                pct = 0.0
+            pct = round((c_correct / c_total) * 100.0, 1) if c_total > 0 else 0.0
 
             if pct < 50.0:
                 status = "weak"
@@ -297,28 +381,28 @@ def submit_diagnostic_test(
                 strong_count += 1
                 rec_msg = f"Mastered baseline for {concept.name}. Ready for advanced applications."
 
-            # Update or create StudentConceptProgress (normalized 0.0 to 1.0)
-            norm_score = pct / 100.0 if pct > 1.0 else pct
+            norm_score = pct / 100.0
             progress = (
                 db.query(StudentConceptProgress)
                 .filter(
-                    StudentConceptProgress.student_id == req.student_id,
-                    StudentConceptProgress.concept_id == concept.id
+                    StudentConceptProgress.student_id == student_id,
+                    StudentConceptProgress.concept_id == concept.id,
                 )
                 .first()
             )
             if not progress:
-                progress = StudentConceptProgress(
-                    id=f"prog-{req.student_id}-{concept.id}",
-                    student_id=req.student_id,
-                    concept_id=concept.id,
-                    attempts_count=c_total,
-                    correct_count=c_correct,
-                    mastery_score=norm_score,
-                    status=status,
-                    last_updated=now
+                db.add(
+                    StudentConceptProgress(
+                        id=f"prog-{student_id}-{concept.id}",
+                        student_id=student_id,
+                        concept_id=concept.id,
+                        attempts_count=c_total,
+                        correct_count=c_correct,
+                        mastery_score=norm_score,
+                        status=status,
+                        last_updated=now,
+                    )
                 )
-                db.add(progress)
             else:
                 progress.attempts_count = (progress.attempts_count or 0) + c_total
                 progress.correct_count = (progress.correct_count or 0) + c_correct
@@ -335,25 +419,22 @@ def submit_diagnostic_test(
                     correct_count=c_correct,
                     score_percentage=pct,
                     status=status,
-                    recommendation=rec_msg
+                    recommendation=rec_msg,
                 )
             )
 
     db.commit()
 
-
     total_q_count = len(req.answers)
     overall_pct = round((total_correct / max(total_q_count, 1)) * 100.0, 1)
-
     summary = (
         f"Diagnostic Baseline: {overall_pct}% overall. "
         f"{weak_count} concepts require foundational review, and {strong_count} concepts demonstrate strong prior familiarity."
     )
-
     return DiagnosticResult(
         subject_id=subj.id,
         subject_name=subj.name,
-        student_id=req.student_id,
+        student_id=student_id,
         total_questions=total_q_count,
         total_correct=total_correct,
         overall_score=overall_pct,
@@ -362,7 +443,5 @@ def submit_diagnostic_test(
         concept_breakdown=breakdowns,
         recommended_start_concept_id=recommended_start_cid,
         recommended_start_concept_name=recommended_start_name,
-        summary_message=summary
+        summary_message=summary,
     )
-
-

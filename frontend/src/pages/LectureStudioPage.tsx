@@ -53,14 +53,14 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
   const [activeClipName, setActiveClipName] = useState<string | null>(null);
   const [clipCompletedNotice, setClipCompletedNotice] = useState(false);
 
-  const [ytQuery, setYtQuery] = useState('gradient descent machine learning lecture');
+  const [ytQuery, setYtQuery] = useState('');
   const [ytResults, setYtResults] = useState<YouTubeSearchResult[]>([]);
   const [searchingYt, setSearchingYt] = useState(false);
   const [ingestingUrl, setIngestingUrl] = useState<string | null>(null);
-  const [selectedTopicId, setSelectedTopicId] = useState('topic.ml.optimization');
+  const [selectedTopicId, setSelectedTopicId] = useState('');
 
   const [intervention, setIntervention] = useState<InterventionDecision | null>(null);
-  const [activeConceptId, setActiveConceptId] = useState('ml.optimization.gradient_descent');
+  const [activeConceptId, setActiveConceptId] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -106,7 +106,7 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
       try {
         setLoading(true);
         const [subjs, lecs] = await Promise.all([
-          apiClient.getSubjects(STUDENT_ID).catch(() => []),
+          apiClient.getMySubjects().catch(() => []),
           apiClient.getLectures(),
         ]);
         if (!active) return;

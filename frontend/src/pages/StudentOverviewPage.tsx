@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Flame,
   Layers,
+  Sparkles,
   Target,
   TrendingUp,
   Zap,
@@ -29,6 +30,8 @@ import { MasteryBadge } from '../components/ui/MasteryBadge';
 import { RecommendationCard } from '../components/ui/RecommendationCard';
 import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
 import { AchievementCard } from '../components/ui/AchievementCard';
+import { GenerateSubjectModal } from '../components/GenerateSubjectModal';
+import { SubjectCatalogModal } from '../components/SubjectCatalogModal';
 import type { StudentNavTab } from '../components/Sidebar';
 
 interface StudentOverviewPageProps {
@@ -61,6 +64,9 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
   const [retests, setRetests] = useState<RetestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showAiModal, setShowAiModal] = useState(false);
+  const [showCatalogModal, setShowCatalogModal] = useState(false);
+  const [teacherBannerDismissed, setTeacherBannerDismissed] = useState(false);
 
   const loadData = async () => {
     try {
@@ -68,7 +74,7 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
       setError(null);
       const [dash, subjs, gam, sugs, due, ret] = await Promise.all([
         apiClient.getDashboard(studentId),
-        apiClient.getSubjects(studentId).catch(() => []),
+        apiClient.getMySubjects().catch(() => []),
         apiClient.getGamification(studentId).catch(() => null),
         apiClient.getStudentSuggestions(studentId).catch(() => []),
         apiClient.getDueReviews(studentId).catch(() => []),
@@ -210,6 +216,7 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
   const pendingSuggestions = suggestions.filter((s) => !s.is_completed);
   const rec = dashboard.active_recommendation;
   const ctx = curriculumStats.currentContext;
+  const hasSubjects = dashboard.has_subjects ?? subjects.length > 0;
 
   const handleCompleteSuggestion = async (suggestionId: string) => {
     try {
@@ -256,6 +263,40 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
         </div>
       </header>
 
+      {/* Dismissible No-Teacher Banner */}
+      {dashboard.has_teacher === false && !teacherBannerDismissed && (
+        <div className="rounded-2xl border border-[#E7ECF2] bg-[#EAF3FF]/60 dark:bg-[#1E2E47]/60 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-bold text-[#243B53] dark:text-[#F1F5F9]">
+              Learning independently — want an instructor?
+            </div>
+            <p className="text-xs text-[#64748B] dark:text-slate-300">
+              All features work without a teacher, or you can join a classroom anytime.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <PrimaryButton size="sm" onClick={() => onNavigateTab('my_rooms')}>
+              Join a Room
+            </PrimaryButton>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('find_teacher')}
+              className="text-xs font-semibold text-[#3B82F6] hover:underline px-2 py-1"
+            >
+              Find a Teacher
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeacherBannerDismissed(true)}
+              className="text-xs text-[#64748B] hover:text-[#182230] px-2 py-1"
+              aria-label="Dismiss banner"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* A. 5 Overview Metric Cards (Mapped strictly to actual API fields) */}
       <section aria-label="Learning metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <MetricCard
@@ -269,7 +310,7 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
         <MetricCard
           label="Concepts Mastered"
           value={`${curriculumStats.strongCount}`}
-          helper={`of ${curriculumStats.totalConcepts} curriculum concepts`}
+          helper={hasSubjects ? `of ${curriculumStats.totalConcepts} curriculum concepts` : 'Enroll in a subject to begin'}
           icon={<CheckCircle2 className="w-5 h-5 text-[#16A36A]" />}
           tone="mint"
           onClick={() => onNavigateTab('knowledge_map')}
@@ -304,7 +345,29 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
         />
       </section>
 
-      {/* B. Continue Learning + D. Recommended Next Steps */}
+      {/* B. Onboarding Welcome Card when no subjects, else Continue Learning + Recommended Next Steps */}
+      {!hasSubjects ? (
+        <DashboardCard
+          title="What do you want to learn?"
+          subtitle="Your learning workspace starts clean. Generate a personalized curriculum with AI or enroll from the catalog."
+          tone="cream"
+        >
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <PrimaryButton
+              onClick={() => setShowAiModal(true)}
+              leftIcon={<Sparkles className="w-4 h-4" />}
+            >
+              Generate Subject with AI
+            </PrimaryButton>
+            <SecondaryButton
+              onClick={() => setShowCatalogModal(true)}
+              leftIcon={<BookOpen className="w-4 h-4" />}
+            >
+              Browse Catalog
+            </SecondaryButton>
+          </div>
+        </DashboardCard>
+      ) : (
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-6">
           {/* Continue Learning Card */}
@@ -544,6 +607,7 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
           </DashboardCard>
         </div>
       </section>
+      )}
 
       {/* E. Recent Activity + F. Revision Reminder + G. Achievements */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -669,6 +733,26 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
           )}
         </DashboardCard>
       </section>
+
+      <GenerateSubjectModal
+        open={showAiModal}
+        onClose={() => setShowAiModal(false)}
+        onSuccess={async () => {
+          setShowAiModal(false);
+          await loadData();
+          showToast('Subject created and added to your learning!', { variant: 'success' });
+          onNavigateTab('learning');
+        }}
+      />
+
+      <SubjectCatalogModal
+        open={showCatalogModal}
+        onClose={() => setShowCatalogModal(false)}
+        onEnrolled={async () => {
+          await loadData();
+          showToast('Enrolled in subject!', { variant: 'success' });
+        }}
+      />
     </div>
   );
 };

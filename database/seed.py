@@ -8,7 +8,8 @@ from backend.app.models.schema import (
     Concept,
     Question,
     Note,
-    StudentConceptProgress
+    StudentConceptProgress,
+    StudentSubjectEnrollment,
 )
 
 
@@ -36,6 +37,18 @@ def seed_database():
             icon="Brain"
         )
         db.add(ml_subject)
+        db.flush()
+
+        # Enroll ONLY the demo student in the seeded ML subject
+        db.add(
+            StudentSubjectEnrollment(
+                id="enr-demo-ml",
+                student_id=demo_student.id,
+                subject_id=ml_subject.id,
+                source="catalog",
+                status="active",
+            )
+        )
 
         # 3. Seed Topic: Optimization
         opt_topic = Topic(

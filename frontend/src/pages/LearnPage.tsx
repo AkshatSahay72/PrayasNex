@@ -20,6 +20,8 @@ import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 import { SearchBar } from '../components/ui/SearchBar';
 import { Modal } from '../components/ui/Modal';
 import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
+import { GenerateSubjectModal } from '../components/GenerateSubjectModal';
+import { SubjectCatalogModal } from '../components/SubjectCatalogModal';
 
 interface LearnPageProps {
   onSelectConcept: (conceptId: string) => void;
@@ -45,6 +47,8 @@ export const LearnPage: React.FC<LearnPageProps> = ({
 
   // Modal states
   const [activeModal, setActiveModal] = useState<ModalType>(null);
+  const [showAiGenerateModal, setShowAiGenerateModal] = useState(false);
+  const [showCatalogModal, setShowCatalogModal] = useState(false);
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -91,7 +95,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const data = await apiClient.getSubjects(studentId);
+      const data = await apiClient.getMySubjects();
       setSubjects(data);
       const exp: Record<string, boolean> = {};
       data.forEach((s) => s.topics.forEach((t) => { exp[t.id] = true; }));
@@ -383,13 +387,17 @@ export const LearnPage: React.FC<LearnPageProps> = ({
           <PrimaryButton
             size="sm"
             leftIcon={<Sparkles className="w-3.5 h-3.5" />}
-            onClick={() => {
-              resetForms();
-              setActiveModal('ai_curriculum');
-            }}
+            onClick={() => setShowAiGenerateModal(true)}
           >
             Generate Subject with AI
           </PrimaryButton>
+          <SecondaryButton
+            size="sm"
+            leftIcon={<BookOpen className="w-3.5 h-3.5" />}
+            onClick={() => setShowCatalogModal(true)}
+          >
+            Browse Catalog
+          </SecondaryButton>
           <SecondaryButton
             size="sm"
             leftIcon={<Plus className="w-3.5 h-3.5" />}
@@ -432,17 +440,17 @@ export const LearnPage: React.FC<LearnPageProps> = ({
           description={
             searchQuery || statusFilter !== 'all'
               ? 'Try clearing your search or status filter.'
-              : 'Create your first subject manually or generate one with AI.'
+              : 'Your workspace is empty. Generate a personalized subject with AI or enroll from the catalog.'
           }
           action={
-            <PrimaryButton
-              onClick={() => {
-                resetForms();
-                setActiveModal('ai_curriculum');
-              }}
-            >
-              Generate Subject with AI
-            </PrimaryButton>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <PrimaryButton onClick={() => setShowAiGenerateModal(true)}>
+                Generate Subject with AI
+              </PrimaryButton>
+              <SecondaryButton onClick={() => setShowCatalogModal(true)}>
+                Browse Catalog
+              </SecondaryButton>
+            </div>
           }
         />
       ) : (
@@ -949,6 +957,25 @@ export const LearnPage: React.FC<LearnPageProps> = ({
           </div>
         </form>
       </Modal>
+
+      <GenerateSubjectModal
+        open={showAiGenerateModal}
+        onClose={() => setShowAiGenerateModal(false)}
+        onSuccess={async () => {
+          setShowAiGenerateModal(false);
+          await fetchSubjects();
+          showToast('Subject generated and added to My Learning!', { variant: 'success' });
+        }}
+      />
+
+      <SubjectCatalogModal
+        open={showCatalogModal}
+        onClose={() => setShowCatalogModal(false)}
+        onEnrolled={async () => {
+          await fetchSubjects();
+          showToast('Enrolled in subject!', { variant: 'success' });
+        }}
+      />
     </div>
   );
 };

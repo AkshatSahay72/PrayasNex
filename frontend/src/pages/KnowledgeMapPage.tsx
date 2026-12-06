@@ -13,6 +13,7 @@ import { DashboardCard } from '../components/ui/Cards';
 import { MasteryBadge } from '../components/ui/MasteryBadge';
 import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
+import { AskDoubtModal } from '../components/AskDoubtModal';
 
 interface KnowledgeMapPageProps {
   onSelectConcept: (conceptId: string) => void;
@@ -32,6 +33,7 @@ export const KnowledgeMapPage: React.FC<KnowledgeMapPageProps> = ({
   const [selectedNode, setSelectedNode] = useState<KnowledgeGraphNode | null>(null);
   const [conceptRec, setConceptRec] = useState<RecommendationItem | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showDoubtModal, setShowDoubtModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadGraph = async (subjId?: string) => {
@@ -270,6 +272,12 @@ export const KnowledgeMapPage: React.FC<KnowledgeMapPageProps> = ({
                     >
                       Study Guide
                     </SecondaryButton>
+                    <SecondaryButton
+                      size="sm"
+                      onClick={() => setShowDoubtModal(true)}
+                    >
+                      Ask a Doubt
+                    </SecondaryButton>
                   </div>
                 </div>
               </DashboardCard>
@@ -281,6 +289,15 @@ export const KnowledgeMapPage: React.FC<KnowledgeMapPageProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {selectedNode && (
+        <AskDoubtModal
+          open={showDoubtModal}
+          conceptId={selectedNode.id}
+          conceptName={selectedNode.name}
+          onClose={() => setShowDoubtModal(false)}
+        />
       )}
     </div>
   );

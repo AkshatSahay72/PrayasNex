@@ -73,22 +73,26 @@ export const RecommendationCard: React.FC<RecommendationCardProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
-        <PrimaryButton
-          size="sm"
-          onClick={() => onStudy(studyTarget)}
-          leftIcon={<BookOpen className="w-3.5 h-3.5" />}
-          rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-        >
-          {recommendation.prerequisite_concept_name
-            ? `Review ${recommendation.prerequisite_concept_name}`
-            : 'Open Study Guide'}
-        </PrimaryButton>
-        <SecondaryButton
-          size="sm"
-          onClick={() => onPractice(recommendation.concept_id)}
-        >
-          Practice Questions
-        </SecondaryButton>
+        {studyTarget && (
+          <PrimaryButton
+            size="sm"
+            onClick={() => onStudy(studyTarget)}
+            leftIcon={<BookOpen className="w-3.5 h-3.5" />}
+            rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+          >
+            {recommendation.prerequisite_concept_name
+              ? `Review ${recommendation.prerequisite_concept_name}`
+              : 'Open Study Guide'}
+          </PrimaryButton>
+        )}
+        {recommendation.concept_id && (
+          <SecondaryButton
+            size="sm"
+            onClick={() => recommendation.concept_id && onPractice(recommendation.concept_id)}
+          >
+            Practice Questions
+          </SecondaryButton>
+        )}
       </div>
     </div>
   );

@@ -73,7 +73,22 @@ Open `http://localhost:5173`
 
 ---
 
-## 3. Automated Tests
+## 3. Architecture & Documentation
+
+- **Dynamic AI Subject Generation**: `POST /api/subjects/generate` runs a background pipeline (`GenerationJob`) using Groq (with graceful fallback) to generate Topics, Concepts, weighted `PrerequisiteEdge` DAGs (with cycle/orphan validation & auto-repair), >=5 `QuestionValidator`-verified MCQs per concept, and sanitized study notes atomically (`draft` -> `active`).
+- **Authentication & Role Scoping**: All protected endpoints require `Authorization: Bearer <token>` (`get_current_user`, `require_student`, `require_teacher`). Teacher inspection, suggestions, exports, and voice overrides are scoped to assigned students via `require_teacher_of_student`.
+- **Adaptive Engine**: Bayesian Knowledge Tracing (BKT), information-gain & unseen-preferring question selection, spaced repetition, decoupled voice evaluation with teacher audit trail, and real DB-backed gamification (`xp`, `level`, `streak_days`, `longest_streak`).
+
+Reference docs:
+- [AUDIT.md](AUDIT.md) — initial codebase audit and gaps addressed
+- [DECISIONS.md](DECISIONS.md) — architectural decisions and intentional behavior changes
+- [API_CONTRACT.md](API_CONTRACT.md) — frontend/backend API contract and error format
+- [MANUAL_TEST.md](MANUAL_TEST.md) — manual verification guide
+
+---
+
+## 4. Automated Tests
 ```bash
-pytest
+$env:DATABASE_URL="sqlite:///./test_local.db"
+.\venv\Scripts\pytest.exe -v
 ```

@@ -22,20 +22,24 @@ export interface QuestionEvaluationItem {
   explanation: string;
 }
 
-export type MasteryStatus = 'weak' | 'needs_practice' | 'strong' | 'not_started';
+export type MasteryStatus = 'weak' | 'needs_practice' | 'strong' | 'not_started' | 'not_attempted' | 'get_started';
 
 export interface RecommendationItem {
   student_id: string;
-  concept_id: string;
-  concept_name: string;
-  status: MasteryStatus;
-  action_type: 'review_prerequisite' | 'review_concept' | 'practice_more' | 'advance_next';
+  concept_id?: string | null;
+  concept_name?: string | null;
+  subject_name?: string | null;
+  topic_name?: string | null;
+  mastery?: number;
+  status: MasteryStatus | string;
+  action_type: 'get_started' | 'start_here' | 'review_prerequisite' | 'review_concept' | 'practice_more' | 'advance_next' | string;
   title: string;
   recommendation: string;
   reason: string;
   recommended_note_id?: string;
   prerequisite_concept_id?: string;
   prerequisite_concept_name?: string;
+  actions?: { id: string; label: string; action: string }[];
 }
 
 export interface AssessmentSubmissionResult {
@@ -66,8 +70,20 @@ export interface ConceptProgressItem {
 export interface StudentDashboard {
   student_id: string;
   student_name: string;
+  has_subjects?: boolean;
+  has_teacher?: boolean;
+  rooms?: { id: string; name: string; teacher_name: string }[];
+  total_curriculum_concepts?: number;
   total_attempts: number;
   overall_mastery: number;
+  xp?: number;
+  level?: number;
+  streak_days?: number;
+  longest_streak?: number;
+  mastered_count?: number;
+  learning_count?: number;
+  needs_improvement_count?: number;
+  not_attempted_count?: number;
   weak_concepts: ConceptProgressItem[];
   all_progress: ConceptProgressItem[];
   active_recommendation?: RecommendationItem;
@@ -100,7 +116,52 @@ export interface SubjectDetail {
   name: string;
   description?: string;
   icon?: string;
+  level?: string;
+  source?: string;
+  visibility?: string;
+  status?: string;
+  enrollment_source?: string | null;
+  enrolled_at?: string | null;
+  assigned_by?: string | null;
   topics: TopicWithConcepts[];
+}
+
+export interface CatalogSubjectItem {
+  id: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  level: string;
+  source: string;
+  topic_count: number;
+  concept_count: number;
+  already_enrolled: boolean;
+  enrollment_source?: string | null;
+}
+
+export interface OnboardingResponse {
+  has_subjects: boolean;
+  enrolled_count: number;
+  suggested_actions: { id: string; title: string; description: string; action: string }[];
+  catalog_preview: CatalogSubjectItem[];
+}
+
+export interface SubjectGenerateInitResponse {
+  job_id?: string | null;
+  status: string;
+  progress: number;
+  existing_subject?: { id: string; name: string; level: string; description?: string };
+  message: string;
+}
+
+export interface GenerationJobResponse {
+  job_id: string;
+  title: string;
+  level: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  progress: number;
+  subject_id?: string | null;
+  error?: string | null;
 }
 
 export interface NoteResponse {
@@ -390,7 +451,12 @@ export interface TeacherVoiceItem {
 }
 
 export interface TeacherOverviewData {
+  has_students?: boolean;
+  invite_code?: string | null;
   metrics: {
+    total_students?: number;
+    average_class_mastery?: number;
+    students_needing_attention?: number;
     flagged_asr_count: number;
     total_voice_responses: number;
     unresolved_mistakes: number;
@@ -448,4 +514,152 @@ export interface ClassBottleneckItem {
   students_tracked: number;
   struggling_count: number;
   average_mastery: number;
+}
+
+export interface RoomSummary {
+  id: string;
+  teacher_id: string;
+  name: string;
+  description?: string | null;
+  code: string;
+  is_active: boolean;
+  student_count: number;
+  created_at: string;
+}
+
+export interface RoomRosterMember {
+  student_id: string;
+  name: string;
+  email?: string | null;
+  xp: number;
+  level: number;
+  joined_at: string;
+}
+
+export interface RoomDetail extends RoomSummary {
+  roster: RoomRosterMember[];
+}
+
+export interface StudentRoomItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  code: string;
+  teacher_id: string;
+  teacher_name: string;
+  joined_at: string;
+}
+
+export interface TeacherDirectoryItem {
+  id: string;
+  name: string;
+  student_count: number;
+  subjects: { id: string; name: string }[];
+}
+
+export interface JoinRequestItem {
+  id: string;
+  student_id: string;
+  student_name?: string | null;
+  teacher_id: string;
+  teacher_name?: string | null;
+  room_id?: string | null;
+  room_name?: string | null;
+  message?: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | string;
+  created_at: string;
+}
+
+export interface AppNotificationItem {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+  read_at?: string | null;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  items: AppNotificationItem[];
+  unread_count: number;
+}
+
+export interface StudentAssignmentCard {
+  id: string;
+  assignment_id: string;
+  title: string;
+  instructions?: string | null;
+  concept_id: string;
+  concept_name: string;
+  subject_id?: string | null;
+  subject_name?: string | null;
+  due_at: string;
+  status: string;
+  score?: number | null;
+  completed_at?: string | null;
+}
+
+export interface StudentAssignmentsBuckets {
+  todo: StudentAssignmentCard[];
+  overdue: StudentAssignmentCard[];
+  done: StudentAssignmentCard[];
+}
+
+export interface TeacherAssignmentSummary {
+  id: string;
+  teacher_id: string;
+  title: string;
+  instructions?: string | null;
+  concept_id: string;
+  concept_name: string;
+  due_at: string;
+  created_at: string;
+  total_students: number;
+  pending_count: number;
+  completed_count: number;
+  late_count: number;
+}
+
+export interface AssignmentSubmissionRow {
+  id: string;
+  student_id: string;
+  student_name: string;
+  status: string;
+  score?: number | null;
+  completed_at?: string | null;
+}
+
+export interface TeacherAssignmentDetail extends TeacherAssignmentSummary {
+  submissions: AssignmentSubmissionRow[];
+}
+
+export interface DoubtMessageItem {
+  id: string;
+  thread_id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role: string;
+  body: string;
+  created_at: string;
+}
+
+export interface DoubtThreadSummary {
+  id: string;
+  student_id: string;
+  student_name: string;
+  teacher_id: string;
+  teacher_name: string;
+  concept_id: string;
+  concept_name: string;
+  title: string;
+  status: 'open' | 'answered' | 'resolved' | string;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DoubtThreadDetail extends DoubtThreadSummary {
+  messages: DoubtMessageItem[];
 }

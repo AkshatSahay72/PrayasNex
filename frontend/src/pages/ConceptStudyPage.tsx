@@ -18,6 +18,7 @@ import { DashboardCard } from '../components/ui/Cards';
 import { MasteryBadge } from '../components/ui/MasteryBadge';
 import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
+import { AskDoubtModal } from '../components/AskDoubtModal';
 
 interface ConceptStudyPageProps {
   conceptId: string;
@@ -42,6 +43,7 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showDoubtModal, setShowDoubtModal] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -150,13 +152,18 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
               )}
             </div>
 
-            <SecondaryButton
-              size="sm"
-              onClick={handleCopyNote}
-              leftIcon={copied ? <Check className="w-3.5 h-3.5 text-[#16A36A]" /> : <Copy className="w-3.5 h-3.5" />}
-            >
-              {copied ? 'Copied' : 'Copy Notes'}
-            </SecondaryButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <SecondaryButton size="sm" onClick={() => setShowDoubtModal(true)}>
+                Ask a Doubt
+              </SecondaryButton>
+              <SecondaryButton
+                size="sm"
+                onClick={handleCopyNote}
+                leftIcon={copied ? <Check className="w-3.5 h-3.5 text-[#16A36A]" /> : <Copy className="w-3.5 h-3.5" />}
+              >
+                {copied ? 'Copied' : 'Copy Notes'}
+              </SecondaryButton>
+            </div>
           </div>
 
           {concept.prerequisite_concept_name && concept.prerequisite_concept_id && (
@@ -230,6 +237,13 @@ export const ConceptStudyPage: React.FC<ConceptStudyPageProps> = ({
           </div>
         </div>
       </DashboardCard>
+
+      <AskDoubtModal
+        open={showDoubtModal}
+        conceptId={concept.id}
+        conceptName={concept.name}
+        onClose={() => setShowDoubtModal(false)}
+      />
     </div>
   );
 };

@@ -16,9 +16,19 @@ import { MistakeBankPage } from './pages/MistakeBankPage';
 import { SmartRevisionPage } from './pages/SmartRevisionPage';
 import { NotesPage } from './pages/NotesPage';
 import { AchievementsPage } from './pages/AchievementsPage';
+import { MyRoomsPage } from './pages/MyRoomsPage';
+import { FindTeacherPage } from './pages/FindTeacherPage';
+import { TodoPage } from './pages/TodoPage';
+import { MyDoubtsPage } from './pages/MyDoubtsPage';
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
 import { TeacherOverviewPage } from './pages/teacher/TeacherOverviewPage';
 import { TeacherStudentsPage } from './pages/teacher/TeacherStudentsPage';
+import { TeacherRoomsPage } from './pages/teacher/TeacherRoomsPage';
+import { TeacherAssignmentsPage } from './pages/teacher/TeacherAssignmentsPage';
+import { TeacherDoubtsPage } from './pages/teacher/TeacherDoubtsPage';
+import { WidgetErrorBoundary } from './components/ui/WidgetErrorBoundary';
+import { EmptyState } from './components/ui/EmptyState';
+import { PrimaryButton } from './components/ui/Buttons';
 import {
   TeacherBottlenecksPage,
   TeacherBroadcastPage,
@@ -56,21 +66,92 @@ export const App: React.FC = () => {
 
   // Teacher inspected student id
   const [selectedTeacherStudentId, setSelectedTeacherStudentId] = useState<string | null>(null);
+  const [routeForbidden, setRouteForbidden] = useState(false);
+
+  const isTeacherRole = user?.role === 'teacher';
+
+  const checkRouteAccess = (rawHashOrPath: string): { allowed: boolean; tab?: NavTab } => {
+    const cleaned = rawHashOrPath.replace(/^#?\/?/, '').trim();
+    if (!cleaned) return { allowed: true };
+    const isTeacherRoute = cleaned.startsWith('teacher_') || cleaned.startsWith('teacher/') || cleaned === 'teacher';
+    const isStudentRoute =
+      cleaned.startsWith('student/') ||
+      [
+        'overview',
+        'learning',
+        'knowledge_map',
+        'lectures',
+        'practice',
+        'voice_practice',
+        'mistake_bank',
+        'smart_revision',
+        'my_notes',
+        'achievements',
+        'todo',
+        'doubts',
+        'my_rooms',
+        'find_teacher',
+        'settings',
+      ].includes(cleaned);
+
+    if (!isTeacherRole && isTeacherRoute) return { allowed: false };
+    if (isTeacherRole && isStudentRoute) return { allowed: false };
+    if (isTeacherRoute || isStudentRoute) return { allowed: true, tab: cleaned as NavTab };
+    return { allowed: true };
+  };
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      if (!user) return;
+      const target = window.location.hash || window.location.pathname;
+      const res = checkRouteAccess(target);
+      if (!res.allowed) {
+        setRouteForbidden(true);
+      } else {
+        setRouteForbidden(false);
+        if (res.tab) {
+          setCurrentTab(res.tab);
+          setActiveView(res.tab);
+        }
+      }
+    };
+    window.addEventListener('hashchange', syncFromUrl);
+    return () => window.removeEventListener('hashchange', syncFromUrl);
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     if (user?.role === 'teacher') {
-      setCurrentTab('teacher_overview');
-      setActiveView('teacher_overview');
+      const res = checkRouteAccess(window.location.hash || window.location.pathname);
+      if (!res.allowed) {
+        setRouteForbidden(true);
+      } else {
+        setRouteForbidden(false);
+        setCurrentTab('teacher_overview');
+        setActiveView('teacher_overview');
+      }
     } else if (user) {
-      setCurrentTab('overview');
-      setActiveView('overview');
+      const res = checkRouteAccess(window.location.hash || window.location.pathname);
+      if (!res.allowed) {
+        setRouteForbidden(true);
+      } else {
+        setRouteForbidden(false);
+        setCurrentTab('overview');
+        setActiveView('overview');
+      }
     }
   }, [user?.id, user?.role]);
 
   const handleSelectTab = (tab: NavTab) => {
+    const res = checkRouteAccess(tab);
+    if (!res.allowed) {
+      setRouteForbidden(true);
+      return;
+    }
+    setRouteForbidden(false);
     setCurrentTab(tab);
     setPreviousView(activeView);
     setActiveView(tab);
+    window.location.hash = `#/${tab}`;
   };
 
   const handleOpenConceptStudy = (conceptId: string) => {
@@ -163,6 +244,14 @@ export const App: React.FC = () => {
         return [{ label: 'My Notes' }];
       case 'achievements':
         return [{ label: 'Achievements' }];
+      case 'todo':
+        return [{ label: 'To-Do' }];
+      case 'doubts':
+        return [{ label: 'My Doubts' }];
+      case 'my_rooms':
+        return [{ label: 'My Rooms' }];
+      case 'find_teacher':
+        return [{ label: 'Find a Teacher' }];
       case 'settings':
         return [{ label: 'Profile & Settings' }];
       case 'teacher_overview':
@@ -185,6 +274,12 @@ export const App: React.FC = () => {
         return [{ label: 'Research Exports' }];
       case 'teacher_settings':
         return [{ label: 'Settings' }];
+      case 'teacher_rooms':
+        return [{ label: 'Rooms' }];
+      case 'teacher_assignments':
+        return [{ label: 'Assignments' }];
+      case 'teacher_doubts':
+        return [{ label: 'Doubts Inbox' }];
       default:
         return [];
     }
@@ -228,7 +323,25 @@ export const App: React.FC = () => {
       onOpenConcept={handleOpenConceptStudy}
       breadcrumbs={getBreadcrumbs()}
     >
-      {isTeacher ? (
+      {routeForbidden ? (
+        <EmptyState
+          title="403 — Access Denied"
+          description="You do not have permission to view this role-restricted route."
+          action={
+            <PrimaryButton
+              onClick={() => {
+                setRouteForbidden(false);
+                const homeTab: NavTab = isTeacher ? 'teacher_overview' : 'overview';
+                window.location.hash = `#/${homeTab}`;
+                setCurrentTab(homeTab);
+                setActiveView(homeTab);
+              }}
+            >
+              Return to Overview
+            </PrimaryButton>
+          }
+        />
+      ) : isTeacher ? (
         <>
           {activeView === 'teacher_overview' && (
             <TeacherOverviewPage
@@ -260,6 +373,21 @@ export const App: React.FC = () => {
           {activeView === 'teacher_graph' && <TeacherGraphValidationPage />}
           {activeView === 'teacher_exports' && <TeacherExportsPage />}
           {activeView === 'teacher_settings' && <TeacherSettingsPage />}
+          {activeView === 'teacher_rooms' && (
+            <WidgetErrorBoundary title="Unable to load Teacher Rooms">
+              <TeacherRoomsPage />
+            </WidgetErrorBoundary>
+          )}
+          {activeView === 'teacher_assignments' && (
+            <WidgetErrorBoundary title="Unable to load Assignments">
+              <TeacherAssignmentsPage />
+            </WidgetErrorBoundary>
+          )}
+          {activeView === 'teacher_doubts' && (
+            <WidgetErrorBoundary title="Unable to load Doubts Inbox">
+              <TeacherDoubtsPage />
+            </WidgetErrorBoundary>
+          )}
         </>
       ) : (
         <>
@@ -342,6 +470,26 @@ export const App: React.FC = () => {
             />
           )}
           {activeView === 'achievements' && <AchievementsPage />}
+          {activeView === 'todo' && (
+            <WidgetErrorBoundary title="Unable to load To-Do">
+              <TodoPage onStartTest={handleStartTest} />
+            </WidgetErrorBoundary>
+          )}
+          {activeView === 'doubts' && (
+            <WidgetErrorBoundary title="Unable to load My Doubts">
+              <MyDoubtsPage />
+            </WidgetErrorBoundary>
+          )}
+          {activeView === 'my_rooms' && (
+            <WidgetErrorBoundary title="Unable to load My Rooms">
+              <MyRoomsPage />
+            </WidgetErrorBoundary>
+          )}
+          {activeView === 'find_teacher' && (
+            <WidgetErrorBoundary title="Unable to load Find a Teacher">
+              <FindTeacherPage />
+            </WidgetErrorBoundary>
+          )}
           {activeView === 'settings' && <ProfileSettingsPage />}
         </>
       )}

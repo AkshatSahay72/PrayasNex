@@ -11,6 +11,12 @@ def setup_seed():
     seed_database()
 
 
+def _student_headers():
+    res = client.post("/api/auth/demo")
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
 def test_health_endpoint():
     response = client.get("/")
     assert response.status_code == 200
@@ -24,9 +30,9 @@ def test_render_health_probe():
     assert response.json() == {"status": "ok"}
 
 
-
 def test_get_subjects_and_topics():
-    response = client.get("/api/subjects?student_id=demo-student-1")
+    headers = _student_headers()
+    response = client.get("/api/subjects", headers=headers)
     assert response.status_code == 200
     subjects = response.json()
     assert len(subjects) >= 1
@@ -36,7 +42,8 @@ def test_get_subjects_and_topics():
 
 
 def test_get_concept_detail():
-    response = client.get("/api/concepts/ml.optimization.gradient_descent?student_id=demo-student-1")
+    headers = _student_headers()
+    response = client.get("/api/concepts/ml.optimization.gradient_descent", headers=headers)
     assert response.status_code == 200
     concept = response.json()
     assert concept["id"] == "ml.optimization.gradient_descent"
@@ -45,32 +52,30 @@ def test_get_concept_detail():
 
 
 def test_get_secure_assessment_questions():
-    response = client.get("/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=5")
+    headers = _student_headers()
+    response = client.get("/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=5", headers=headers)
     assert response.status_code == 200
     questions = response.json()
     assert len(questions) == 5
     for q in questions:
-        # Crucial: correct answer must NOT be leaked
         assert "correct_option" not in q
         assert "explanation" not in q
         assert len(q["options"]) == 4
 
 
 def test_assessment_submission_flow():
-    # Submit answers for Gradient Descent
-    # Question 1 correct is A, Question 2 correct is A
+    headers = _student_headers()
     payload = {
-        "student_id": "demo-student-1",
         "concept_id": "ml.optimization.gradient_descent",
         "answers": [
             {"question_id": "q-gd-1", "selected_option": "A"},
-            {"question_id": "q-gd-2", "selected_option": "B"}, # Wrong
-            {"question_id": "q-gd-3", "selected_option": "C"}, # Wrong
-            {"question_id": "q-gd-4", "selected_option": "D"}, # Wrong
-            {"question_id": "q-gd-5", "selected_option": "A"}  # Correct -> 2/5 = 40% (weak)
-        ]
+            {"question_id": "q-gd-2", "selected_option": "B"},
+            {"question_id": "q-gd-3", "selected_option": "C"},
+            {"question_id": "q-gd-4", "selected_option": "D"},
+            {"question_id": "q-gd-5", "selected_option": "A"},
+        ],
     }
-    response = client.post("/api/assessments/submit", json=payload)
+    response = client.post("/api/assessments/submit", json=payload, headers=headers)
     assert response.status_code == 200
     res = response.json()
     assert res["total_questions"] == 5
@@ -82,7 +87,8 @@ def test_assessment_submission_flow():
 
 
 def test_get_notes():
-    response = client.get("/api/notes/ml.optimization.gradient")
+    headers = _student_headers()
+    response = client.get("/api/notes/ml.optimization.gradient", headers=headers)
     assert response.status_code == 200
     note = response.json()
     assert "Gradient" in note["title"]
@@ -90,7 +96,8 @@ def test_get_notes():
 
 
 def test_get_student_dashboard():
-    response = client.get("/api/students/demo-student-1/dashboard")
+    headers = _student_headers()
+    response = client.get("/api/students/demo-student-1/dashboard", headers=headers)
     assert response.status_code == 200
     dash = response.json()
     assert dash["student_name"] == "Alex Rivera"
@@ -98,14 +105,14 @@ def test_get_student_dashboard():
 
 
 def test_ai_curriculum_generation_and_diagnostic():
-    # 1. Generate full curriculum with AI
+    headers = _student_headers()
     curriculum_payload = {
         "subject_name": "Operating Systems",
         "description": "Process management, memory virtualization, and file systems",
         "num_topics": 2,
-        "concepts_per_topic": 2
+        "concepts_per_topic": 2,
     }
-    resp = client.post("/api/subjects/ai-generate", json=curriculum_payload)
+    resp = client.post("/api/subjects/ai-generate", json=curriculum_payload, headers=headers)
     assert resp.status_code == 200
     subject_data = resp.json()
     assert "Operating Systems" in subject_data["name"]
@@ -113,28 +120,19 @@ def test_ai_curriculum_generation_and_diagnostic():
 
     subject_id = subject_data["id"]
 
-    # 2. Fetch diagnostic baseline questions for this new subject
-    diag_resp = client.get(f"/api/assessments/diagnostic?subject_id={subject_id}")
+    diag_resp = client.get(f"/api/assessments/diagnostic?subject_id={subject_id}", headers=headers)
     assert diag_resp.status_code == 200
     diag_questions = diag_resp.json()
     assert len(diag_questions) >= 1
 
-    # 3. Submit diagnostic test answers
     diag_answers = [
-        {
-            "question_id": q["id"],
-            "concept_id": q["concept_id"],
-            "selected_option": "A"
-        }
+        {"question_id": q["id"], "concept_id": q["concept_id"], "selected_option": "A"}
         for q in diag_questions
     ]
     sub_resp = client.post(
         "/api/assessments/submit-diagnostic",
-        json={
-            "student_id": "demo-student-1",
-            "subject_id": subject_id,
-            "answers": diag_answers
-        }
+        json={"subject_id": subject_id, "answers": diag_answers},
+        headers=headers,
     )
     assert sub_resp.status_code == 200
     diag_result = sub_resp.json()
@@ -144,30 +142,28 @@ def test_ai_curriculum_generation_and_diagnostic():
 
 
 def test_ai_generate_concept_and_note():
-    # Fetch first topic
-    subjects_resp = client.get("/api/subjects")
+    headers = _student_headers()
+    subjects_resp = client.get("/api/subjects", headers=headers)
     topics = subjects_resp.json()[0]["topics"]
     target_topic_id = topics[0]["id"]
 
-    # Generate concept under topic
     concept_resp = client.post(
         f"/api/subjects/topics/{target_topic_id}/ai-generate-concept",
-        json={"concept_hint": "Momentum Optimizer"}
+        json={"concept_hint": "Momentum Optimizer"},
+        headers=headers,
     )
     assert concept_resp.status_code == 200
     concept_data = concept_resp.json()
     assert "Momentum" in concept_data["name"]
 
-    # Generate custom AI study note
     note_resp = client.post(
         "/api/notes/generate",
         json={
             "concept_id": concept_data["id"],
-            "student_id": "demo-student-1",
-            "focus_areas": ["Physics-based momentum analogies"]
-        }
+            "focus_areas": ["Physics-based momentum analogies"],
+        },
+        headers=headers,
     )
     assert note_resp.status_code == 200
     note_data = note_resp.json()
     assert len(note_data["markdown_content"]) > 50
-

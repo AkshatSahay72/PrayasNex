@@ -21,6 +21,19 @@ def _ensure_seeded():
         db.close()
 
 
+def _student_auth():
+    res = client.post("/api/auth/demo")
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
+def _teacher_auth():
+    res = client.post("/api/auth/demo-teacher")
+    assert res.status_code == 200
+    data = res.json()
+    return data["student"]["id"], {"Authorization": f"Bearer {data['access_token']}"}
+
+
 def test_bkt_mastery_and_information_gain():
     p0 = BKTService.DEFAULT_P_L0
     p_up = BKTService.update_mastery(p0, 1.0)
@@ -34,33 +47,36 @@ def test_bkt_mastery_and_information_gain():
 
 def test_lectures_and_recommended_clips_endpoint():
     _ensure_seeded()
-    res = client.get("/api/lectures")
+    s_headers = _student_auth()
+    res = client.get("/api/lectures", headers=s_headers)
     assert res.status_code == 200
     lectures = res.json()
     assert len(lectures) >= 1
     lec_id = lectures[0]["id"]
 
-    clips_res = client.get(f"/api/lectures/{lec_id}/recommended-clips?student_id=demo-student-1")
+    clips_res = client.get(f"/api/lectures/{lec_id}/recommended-clips", headers=s_headers)
     assert clips_res.status_code == 200
     assert isinstance(clips_res.json(), list)
 
 
 def test_intervention_utility_and_preferences():
     _ensure_seeded()
+    s_headers = _student_auth()
     pref_res = client.put(
         "/api/voice/preferences/demo-student-1",
         json={"enable_in_lecture_quizzes": True, "enable_auto_pause_prereq": True},
+        headers=s_headers,
     )
     assert pref_res.status_code == 200
 
     int_res = client.post(
         "/api/lectures/intervention",
         json={
-            "student_id": "demo-student-1",
             "concept_id": "ml.optimization.gradient_descent",
             "timestamp": 210.0,
             "recent_interruptions": 0,
         },
+        headers=s_headers,
     )
     assert int_res.status_code == 200
     data = int_res.json()
@@ -70,28 +86,38 @@ def test_intervention_utility_and_preferences():
 
 def test_voice_decoupled_evaluation_and_teacher_override():
     _ensure_seeded()
+    s_headers = _student_auth()
+    teacher_id, t_headers = _teacher_auth()
+
+    # Assign demo student to demo teacher so teacher scoping permits override
+    client.post(
+        "/api/teacher/assign-mentor",
+        json={"teacher_id": teacher_id},
+        headers=s_headers,
+    )
+
     res = client.post(
         "/api/voice/evaluate",
         data={
-            "student_id": "demo-student-1",
             "concept_id": "ml.optimization.gradient_descent",
             "prompt_text": "Explain gradient descent.",
             "typed_response": "Gradient descent minimizes the loss function by taking iterative steps in the negative gradient direction scaled by the learning rate.",
         },
+        headers=s_headers,
     )
     assert res.status_code == 200
     body = res.json()
     assert body["academic_score"] > 0.3
     assert "grammar" in body["grammar_metrics"]
 
-    # Teacher overview & override
-    ov_res = client.get("/api/teacher/overview")
+    ov_res = client.get("/api/teacher/overview", headers=t_headers)
     assert ov_res.status_code == 200
     assert ov_res.json()["metrics"]["total_voice_responses"] >= 1
 
     over_res = client.post(
         f"/api/teacher/voice-override/{body['id']}",
         json={"academic_score": 0.92, "teacher_notes": "Verified by instructor"},
+        headers=t_headers,
     )
     assert over_res.status_code == 200
     assert over_res.json()["academic_score"] == 0.92
@@ -99,12 +125,14 @@ def test_voice_decoupled_evaluation_and_teacher_override():
 
 def test_knowledge_graph_mistakes_and_dynamic_notes():
     _ensure_seeded()
-    kg_res = client.get("/api/knowledge-graph?student_id=demo-student-1")
+    s_headers = _student_auth()
+    kg_res = client.get("/api/knowledge-graph", headers=s_headers)
     assert kg_res.status_code == 200
     assert len(kg_res.json()["nodes"]) >= 3
     assert len(kg_res.json()["edges"]) >= 1
+    assert "thresholds" in kg_res.json()
 
-    notes_res = client.get("/api/notes/bundle/demo-student-1")
+    notes_res = client.get("/api/notes/bundle/demo-student-1", headers=s_headers)
     assert notes_res.status_code == 200
     bundle = notes_res.json()
     assert bundle["is_fact_verified"] is True
@@ -147,79 +175,81 @@ def test_student_registration_login_and_me():
 
 def test_gamification_mentor_assignment_and_suggestions():
     _ensure_seeded()
-    # Demo teacher login
-    t_res = client.post("/api/auth/demo-teacher")
-    assert t_res.status_code == 200
-    teacher_id = t_res.json()["student"]["id"]
+    s_headers = _student_auth()
+    teacher_id, t_headers = _teacher_auth()
 
-    # List mentors & assign
-    m_res = client.get("/api/teacher/mentors")
+    m_res = client.get("/api/teacher/mentors", headers=s_headers)
     assert m_res.status_code == 200
     assert any(m["id"] == teacher_id for m in m_res.json())
 
     assign_res = client.post(
         "/api/teacher/assign-mentor",
-        json={"student_id": "demo-student-1", "teacher_id": teacher_id},
+        json={"teacher_id": teacher_id},
+        headers=s_headers,
     )
-    assert assign_res.status_code == 200
+    assert assign_res.status_code in (200, 409)
 
-    # Teacher inspects student & sends suggestion
-    insp_res = client.get("/api/teacher/student/demo-student-1/inspect")
+    insp_res = client.get("/api/teacher/student/demo-student-1/inspect", headers=t_headers)
     assert insp_res.status_code == 200
     assert insp_res.json()["student"]["id"] == "demo-student-1"
 
     sug_res = client.post(
         "/api/teacher/suggestions",
         json={
-            "teacher_id": teacher_id,
             "student_id": "demo-student-1",
             "concept_id": "ml.optimization.learning_rate",
             "message": "Review learning rate clip before gradient descent.",
             "priority": "high",
         },
+        headers=t_headers,
     )
     assert sug_res.status_code == 200
     sug_id = sug_res.json()["id"]
 
-    comp_res = client.post(f"/api/teacher/suggestions/{sug_id}/complete")
+    comp_res = client.post(f"/api/teacher/suggestions/{sug_id}/complete", headers=s_headers)
     assert comp_res.status_code == 200
 
-    gam_res = client.get("/api/gamification/demo-student-1")
+    gam_res = client.get("/api/gamification/demo-student-1", headers=s_headers)
     assert gam_res.status_code == 200
     assert gam_res.json()["xp"] >= 20
 
 
 def test_spaced_repetition_pre_diag_bottlenecks_and_export():
     _ensure_seeded()
-    due_res = client.get("/api/students/demo-student-1/due-reviews")
+    s_headers = _student_auth()
+    teacher_id, t_headers = _teacher_auth()
+
+    client.post("/api/teacher/assign-mentor", json={"teacher_id": teacher_id}, headers=s_headers)
+
+    due_res = client.get("/api/students/demo-student-1/due-reviews", headers=s_headers)
     assert due_res.status_code == 200
     assert isinstance(due_res.json(), list)
 
-    lecs = client.get("/api/lectures").json()
-    pre_res = client.get(f"/api/lectures/{lecs[0]['id']}/pre-diagnostic")
+    lecs = client.get("/api/lectures", headers=s_headers).json()
+    pre_res = client.get(f"/api/lectures/{lecs[0]['id']}/pre-diagnostic", headers=s_headers)
     assert pre_res.status_code == 200
     assert len(pre_res.json()) >= 1
 
-    bn_res = client.get("/api/teacher/bottlenecks")
+    bn_res = client.get("/api/teacher/bottlenecks", headers=t_headers)
     assert bn_res.status_code == 200
     assert isinstance(bn_res.json(), list)
 
     bc_res = client.post(
         "/api/teacher/broadcast-suggestion",
         json={
-            "teacher_id": "teacher-demo-1",
             "concept_id": "ml.optimization.learning_rate",
             "message": "Class-wide reminder: watch the 7:00-11:20 clip.",
             "mastery_threshold": 0.99,
         },
+        headers=t_headers,
     )
     assert bc_res.status_code == 200
     assert bc_res.json()["students_notified"] >= 1
 
-    exp_json = client.get("/api/teacher/export-research-logs?format=json")
+    exp_json = client.get("/api/teacher/export-research-logs?format=json", headers=t_headers)
     assert exp_json.status_code == 200
     assert exp_json.json()["count"] >= 1
 
-    exp_csv = client.get("/api/teacher/export-research-logs?format=csv")
+    exp_csv = client.get("/api/teacher/export-research-logs?format=csv", headers=t_headers)
     assert exp_csv.status_code == 200
     assert "bkt_mastery" in exp_csv.text

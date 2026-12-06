@@ -7,6 +7,7 @@ import type {
   InspectedStudentDetail,
   KnowledgeGraphData,
   RetestItem,
+  RoomSummary,
   TeacherStudentRow,
 } from '../../types';
 import { DashboardCard, ProgressCard } from '../../components/ui/Cards';
@@ -31,6 +32,8 @@ export const TeacherStudentsPage: React.FC<TeacherStudentsPageProps> = ({
   const teacherId = user?.id || 'teacher-demo-1';
 
   const [students, setStudents] = useState<TeacherStudentRow[]>([]);
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [selectedRoomId, setSelectedRoomId] = useState<string>('');
   const [onlyMyClass, setOnlyMyClass] = useState(false);
   const [search, setSearch] = useState('');
   const [inspected, setInspected] = useState<InspectedStudentDetail | null>(null);
@@ -46,12 +49,14 @@ export const TeacherStudentsPage: React.FC<TeacherStudentsPageProps> = ({
   const loadRoster = async () => {
     try {
       setLoading(true);
-      const [stus, g] = await Promise.all([
-        apiClient.getTeacherStudents(onlyMyClass ? teacherId : undefined),
+      const [stus, g, rms] = await Promise.all([
+        apiClient.getTeacherStudents(onlyMyClass ? teacherId : undefined, selectedRoomId || undefined),
         apiClient.getKnowledgeGraph(selectedStudentId || 'demo-student-1').catch(() => null),
+        apiClient.getTeacherRooms(false).catch(() => []),
       ]);
       setStudents(stus);
       setGraph(g);
+      setRooms(rms);
       if (g && g.nodes.length > 0 && !suggestConceptId) {
         setSuggestConceptId(g.nodes[0].id);
       }
@@ -80,7 +85,7 @@ export const TeacherStudentsPage: React.FC<TeacherStudentsPageProps> = ({
 
   useEffect(() => {
     loadRoster();
-  }, [onlyMyClass, teacherId]);
+  }, [onlyMyClass, teacherId, selectedRoomId]);
 
   const handleSelectStudent = async (id: string) => {
     onSelectStudentId(id);
@@ -159,6 +164,21 @@ export const TeacherStudentsPage: React.FC<TeacherStudentsPageProps> = ({
             placeholder="Search students..."
             className="w-full sm:w-64"
           />
+          {rooms.length > 0 && (
+            <select
+              aria-label="Filter students by room"
+              value={selectedRoomId}
+              onChange={(e) => setSelectedRoomId(e.target.value)}
+              className="rounded-xl border border-[var(--pn-border)] bg-[var(--pn-surface)] px-3 py-2 text-xs font-medium text-[var(--pn-text)]"
+            >
+              <option value="">All rooms</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          )}
           <SecondaryButton
             size="sm"
             onClick={() => setOnlyMyClass((v) => !v)}
