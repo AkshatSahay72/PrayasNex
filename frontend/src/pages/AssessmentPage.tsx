@@ -1,8 +1,11 @@
-﻿import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckSquare } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { SecureQuestion, AssessmentSubmissionResult } from '../types';
-import { AlertCircle, ArrowLeft, ArrowRight, HelpCircle, Loader2 } from 'lucide-react';
+import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
+import { ConfirmationDialog } from '../components/ui/Modal';
+import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
 
 interface AssessmentPageProps {
   conceptId: string;
@@ -13,10 +16,11 @@ interface AssessmentPageProps {
 export const AssessmentPage: React.FC<AssessmentPageProps> = ({
   conceptId,
   onCancel,
-  onComplete
+  onComplete,
 }) => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const studentId = user?.id || 'demo-student-1';
+
   const [questions, setQuestions] = useState<SecureQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
@@ -31,21 +35,21 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
       try {
         setLoading(true);
         setError(null);
+        setSelectedAnswers({});
+        setCurrentIndex(0);
         const data = await apiClient.getAssessmentQuestions(conceptId, 5);
         if (isMounted) {
           if (data.length === 0) {
-            throw new Error('No questions available for this concept yet. You can generate or add questions from Curriculum.');
+            throw new Error(
+              'No validated questions are available for this concept yet. Add or generate questions under My Learning.'
+            );
           }
           setQuestions(data);
         }
       } catch (err: any) {
-        if (isMounted) {
-          setError(err.message || 'Failed to load test questions.');
-        }
+        if (isMounted) setError(err?.message || 'Failed to load test questions.');
       } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
+        if (isMounted) setLoading(false);
       }
     };
     fetchQuestions();
@@ -57,11 +61,10 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
   const handleSelectOption = useCallback((questionId: string, optionId: string) => {
     setSelectedAnswers((prev) => ({
       ...prev,
-      [questionId]: optionId
+      [questionId]: optionId,
     }));
   }, []);
 
-  // Keyboard shortcut listener (A, B, C, D or 1, 2, 3, 4)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (loading || submitting || questions.length === 0 || showConfirmModal) return;
@@ -73,10 +76,8 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
         handleSelectOption(currentQ.id, key);
       } else if (['1', '2', '3', '4'].includes(key)) {
         const indexMap = ['A', 'B', 'C', 'D'];
-        const optLetter = indexMap[parseInt(key) - 1];
-        if (optLetter) {
-          handleSelectOption(currentQ.id, optLetter);
-        }
+        const optLetter = indexMap[parseInt(key, 10) - 1];
+        if (optLetter) handleSelectOption(currentQ.id, optLetter);
       } else if (e.key === 'ArrowRight' && currentIndex < questions.length - 1) {
         setCurrentIndex((i) => i + 1);
       } else if (e.key === 'ArrowLeft' && currentIndex > 0) {
@@ -95,18 +96,18 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
       setError(null);
       const answersPayload = questions.map((q) => ({
         question_id: q.id,
-        selected_option: selectedAnswers[q.id] || 'UNANSWERED'
+        selected_option: selectedAnswers[q.id] || 'UNANSWERED',
       }));
 
       const result = await apiClient.submitAssessment({
         student_id: studentId,
         concept_id: conceptId,
-        answers: answersPayload
+        answers: answersPayload,
       });
-
+      await refreshUser();
       onComplete(result);
     } catch (err: any) {
-      setError(err.message || 'Failed to submit assessment.');
+      setError(err?.message || 'Failed to submit assessment.');
       setSubmitting(false);
     }
   };
@@ -122,35 +123,22 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-6 md:p-12 max-w-2xl mx-auto space-y-6 animate-pulse">
-        <div className="h-4 w-48 bg-[#182030] rounded" />
-        <div className="h-10 w-full bg-[#141a26] rounded-md" />
-        <div className="space-y-3 pt-4">
-          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
-          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
-          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
-          <div className="h-14 bg-[#141416] rounded-lg border border-[#27272A]" />
-        </div>
+      <div className="max-w-2xl mx-auto">
+        <LoadingSkeleton cards={0} rows={4} />
       </div>
     );
   }
 
   if (error || questions.length === 0) {
     return (
-      <div className="p-6 md:p-12 max-w-2xl mx-auto space-y-4">
-        <div className="p-4 rounded-lg bg-rose-950/40 border border-rose-800/80 text-rose-200 space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-sm text-rose-300">
-            <AlertCircle className="w-4 h-4" />
-            <span>Assessment Session Error</span>
-          </div>
-          <p className="text-xs text-rose-300/80">{error}</p>
-        </div>
-        <button
-          onClick={onCancel}
-          className="px-4 py-2 text-xs font-medium bg-[#1c222e] hover:bg-[#252d3d] border border-[#2e3646] rounded-md text-white transition-colors"
-        >
-          Return to Previous View
-        </button>
+      <div className="max-w-2xl mx-auto">
+        <EmptyState
+          bookAccent={false}
+          icon={<AlertCircle className="w-6 h-6 text-[#E45D5D]" />}
+          title="Assessment Session Notice"
+          description={error || 'Unable to load assessment questions.'}
+          action={<SecondaryButton onClick={onCancel}>Return</SecondaryButton>}
+        />
       </div>
     );
   }
@@ -161,53 +149,57 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
   const unansweredCount = questions.length - answeredCount;
 
   return (
-    <div className="p-4 sm:p-8 md:p-12 max-w-2xl mx-auto space-y-8">
-      {/* Session Progress Header */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-[#738096]">
-          <span className="font-semibold text-[#8e9bb0]">
-            {currentQ.concept_name || 'Concept Assessment'}
-          </span>
-          <span className="font-medium text-white">
+    <div className="max-w-3xl mx-auto space-y-6 py-2">
+      {/* Progress & Question Navigation Header */}
+      <div className="rounded-2xl border border-[var(--pn-border)] bg-[var(--pn-surface)] p-5 shadow-[var(--pn-shadow-sm)] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#3B82F6] dark:text-[#7CAEFF]">
+              <CheckSquare className="w-4 h-4" />
+              <span>{currentQ.concept_name || 'Concept Assessment'}</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] text-[var(--pn-text-secondary)]">
+              {currentQ.difficulty}
+            </span>
+          </div>
+          <span className="font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9] tabular-nums">
             Question {currentIndex + 1} of {questions.length}
           </span>
         </div>
 
-        {/* Progress Bar & Indicators */}
-        <div className="flex items-center gap-1.5 pt-1">
+        {/* Question Step Pills */}
+        <div className="flex items-center gap-2">
           {questions.map((q, idx) => {
             const isAnswered = !!selectedAnswers[q.id];
             const isCurrent = idx === currentIndex;
             return (
               <button
                 key={q.id}
+                type="button"
                 onClick={() => setCurrentIndex(idx)}
-                className={`flex-1 h-1.5 rounded-full transition-colors ${
-                  isCurrent
-                    ? 'bg-blue-500'
-                    : isAnswered
-                    ? 'bg-blue-800/70'
-                    : 'bg-[#1e2535]'
-                }`}
                 aria-label={`Jump to question ${idx + 1}`}
-                title={`Question ${idx + 1}: ${isAnswered ? 'Answered' : 'Unanswered'}`}
+                className={`flex-1 h-2 rounded-full transition-all ${
+                  isCurrent
+                    ? 'bg-[#3B82F6]'
+                    : isAnswered
+                    ? 'bg-[#16A36A]'
+                    : 'bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)]'
+                }`}
               />
             );
           })}
         </div>
       </div>
 
-      {/* Question Text */}
-      <div className="space-y-6">
-        <h2 className="text-base sm:text-lg font-semibold text-white leading-relaxed">
+      {/* Distraction-Free Question Card */}
+      <div className="rounded-3xl border border-[var(--pn-border)] bg-[var(--pn-surface)] p-6 sm:p-8 shadow-[var(--pn-shadow-md)] space-y-6">
+        <h2 className="text-lg sm:text-xl font-bold font-heading text-[var(--pn-navy)] dark:text-[#F1F5F9] leading-relaxed">
           {currentQ.question_text}
         </h2>
 
-        {/* 4 Interactive Option Cards */}
         <div className="space-y-3" role="radiogroup" aria-label="Assessment Options">
           {currentQ.options.map((opt) => {
             const isSelected = selectedAnswers[currentQ.id] === opt.id;
-
             return (
               <button
                 key={opt.id}
@@ -215,119 +207,78 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
                 role="radio"
                 aria-checked={isSelected}
                 onClick={() => handleSelectOption(currentQ.id, opt.id)}
-                className={`w-full text-left p-4 rounded-lg border text-sm transition-all flex items-start gap-3.5 focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`w-full text-left p-4 rounded-2xl border text-sm transition-all flex items-start gap-3.5 ${
                   isSelected
-                    ? 'bg-[#152033] border-blue-500 text-white font-medium shadow-md shadow-blue-500/10'
-                    : 'bg-[#141416] border-[#222938] text-[#c0c9d7] hover:bg-[#151a24] hover:border-[#2e374a]'
+                    ? 'bg-[var(--pn-sky)] border-[#3B82F6] text-[var(--pn-navy)] dark:text-[#F1F5F9] font-semibold shadow-[var(--pn-shadow-sm)]'
+                    : 'bg-[var(--pn-bg)] border-[var(--pn-border)] text-[var(--pn-text)] hover:border-[#3B82F6]/40 hover:bg-[var(--pn-surface-subtle)]'
                 }`}
               >
                 <span
-                  className={`w-6 h-6 rounded-md flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold transition-colors ${
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 ${
                     isSelected
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-[#1a212e] text-[#717d91]'
+                      ? 'bg-[#3B82F6] text-white'
+                      : 'bg-[var(--pn-surface)] border border-[var(--pn-border)] text-[var(--pn-text-secondary)]'
                   }`}
                 >
                   {opt.id}
                 </span>
-                <span className="leading-snug pt-0.5">{opt.text}</span>
+                <span className="leading-relaxed pt-0.5">{opt.text}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="text-[11px] text-[#556379] flex items-center justify-between">
-          <span>Tip: Press A, B, C, D on keyboard to select option.</span>
-          <span>{answeredCount} of {questions.length} answered</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--pn-text-secondary)] pt-1">
+          <span>Tip: Press A, B, C, or D to choose an option.</span>
+          <span className="tabular-nums font-medium">
+            {answeredCount} of {questions.length} answered
+          </span>
         </div>
-      </div>
 
-      {/* Navigation Footer */}
-      <div className="pt-6 border-t border-[#27272A] flex items-center justify-between gap-4">
-        <button
-          onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-          disabled={currentIndex === 0}
-          className="px-4 py-2 text-xs font-medium bg-[#141822] hover:bg-[#1d2331] text-[#9ba6b8] border border-[#273042] rounded-md transition-colors disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1.5"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Previous</span>
-        </button>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onCancel}
-            className="px-3 py-2 text-xs text-[#636f82] hover:text-[#9aa5b8] transition-colors"
+        <div className="pt-5 border-t border-[var(--pn-border)] flex items-center justify-between gap-3">
+          <SecondaryButton
+            size="sm"
+            onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
+            disabled={currentIndex === 0}
+            leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
           >
-            Cancel
-          </button>
+            Previous
+          </SecondaryButton>
 
-          {isLastQuestion ? (
+          <div className="flex items-center gap-2.5">
             <button
-              onClick={handlePreSubmit}
-              disabled={submitting}
-              className="px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors disabled:opacity-50 flex items-center gap-2 shadow-sm"
+              type="button"
+              onClick={onCancel}
+              className="px-3 py-2 text-xs font-medium text-[var(--pn-text-secondary)] hover:text-[var(--pn-text)]"
             >
-              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{submitting ? 'Evaluating...' : 'Submit Assessment'}</span>
+              Cancel
             </button>
-          ) : (
-            <button
-              onClick={() => setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1))}
-              className="px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors flex items-center gap-1.5 shadow-sm"
-            >
-              <span>Next</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Accessible Unanswered Questions Confirmation Modal */}
-      {showConfirmModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="unanswered-modal-title"
-        >
-          <div className="bg-[#141416] border border-[#252f44] rounded-lg max-w-sm w-full p-5 space-y-4 shadow-xl">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-                <HelpCircle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 id="unanswered-modal-title" className="text-sm font-bold text-white">
-                  Unanswered Questions
-                </h3>
-                <p className="text-xs text-[#8c98ad] mt-0.5">
-                  You have {unansweredCount} question{unansweredCount > 1 ? 's' : ''} left unanswered.
-                </p>
-              </div>
-            </div>
-
-            <p className="text-xs text-[#718096]">
-              Submitting now will mark unanswered items as incorrect in your mastery diagnostic evaluation.
-            </p>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowConfirmModal(false)}
-                className="px-3 py-1.5 text-xs font-medium bg-[#1a2130] hover:bg-[#232d40] text-[#9cb0cb] border border-[#2b3850] rounded-md transition-colors"
+            {isLastQuestion ? (
+              <PrimaryButton onClick={handlePreSubmit} loading={submitting}>
+                {submitting ? 'Evaluating...' : 'Submit Assessment'}
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton
+                onClick={() => setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1))}
+                rightIcon={<ArrowRight className="w-4 h-4" />}
               >
-                Review Questions
-              </button>
-              <button
-                type="button"
-                onClick={executeSubmission}
-                className="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors"
-              >
-                Submit Anyway
-              </button>
-            </div>
+                Next
+              </PrimaryButton>
+            )}
           </div>
         </div>
-      )}
+      </div>
+
+      <ConfirmationDialog
+        open={showConfirmModal}
+        onCancel={() => setShowConfirmModal(false)}
+        onConfirm={executeSubmission}
+        title="Unanswered Questions"
+        description={`You have ${unansweredCount} unanswered question${unansweredCount > 1 ? 's' : ''}. Submitting now will mark unanswered items as incorrect in your mastery evaluation.`}
+        confirmLabel="Submit Anyway"
+        cancelLabel="Review Questions"
+      />
     </div>
   );
 };
