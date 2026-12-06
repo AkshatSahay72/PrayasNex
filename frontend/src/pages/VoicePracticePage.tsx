@@ -152,6 +152,11 @@ export const VoicePracticePage: React.FC<VoicePracticePageProps> = ({
           >
             <div className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {allConcepts.length === 0 && (
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] text-xs text-[var(--pn-text-secondary)]">
+                    You don&apos;t have any concepts yet. Create a subject and concept in <strong>My Learning</strong> first so we can grade your explanation against it.
+                  </div>
+                )}
                 <div>
                   <label htmlFor="vp-concept" className="block text-xs font-semibold text-[var(--pn-navy)] dark:text-[var(--pn-text)] mb-1.5">
                     Target Concept

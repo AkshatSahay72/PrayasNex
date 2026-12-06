@@ -17,8 +17,8 @@ class LocalWhisperService:
 
     _model = None
     _lock = threading.Lock()
-    ABSTAIN_THRESHOLD = 0.45
-    HUMAN_REVIEW_THRESHOLD = 0.65
+    ABSTAIN_THRESHOLD = 0.35
+    HUMAN_REVIEW_THRESHOLD = 0.55
 
     @classmethod
     def _get_model(cls):
@@ -48,7 +48,7 @@ class LocalWhisperService:
             audio_path,
             language=language,
             beam_size=3,
-            vad_filter=True,
+            vad_filter=False,
         )
 
         segments: List[Dict[str, Any]] = []

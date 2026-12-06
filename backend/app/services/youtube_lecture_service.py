@@ -185,39 +185,52 @@ class YouTubeLectureService:
         clean_url = f"https://www.youtube.com/watch?v={vid}"
 
         transcript_segments: List[Dict[str, Any]] = []
-        duration = 0.0
+        duration = 600.0
         title = custom_title or f"{topic.name} — Video Lecture"
         whisper_used = False
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            ydl_opts = {
-                "format": "bestaudio/best",
-                "outtmpl": os.path.join(tmpdir, "%(id)s.%(ext)s"),
-                "quiet": True,
-                "no_warnings": True,
-                "postprocessors": [
-                    {
-                        "key": "FFmpegExtractAudio",
-                        "preferredcodec": "mp3",
-                        "preferredquality": "128",
-                    }
-                ],
-            }
-            if not run_whisper:
-                ydl_opts["skip_download"] = True
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                ydl_opts = {
+                    "format": "bestaudio/best",
+                    "outtmpl": os.path.join(tmpdir, "%(id)s.%(ext)s"),
+                    "quiet": True,
+                    "no_warnings": True,
+                    "postprocessors": [
+                        {
+                            "key": "FFmpegExtractAudio",
+                            "preferredcodec": "mp3",
+                            "preferredquality": "128",
+                        }
+                    ],
+                }
+                if not run_whisper:
+                    ydl_opts["skip_download"] = True
 
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(clean_url, download=run_whisper)
-                title = custom_title or info.get("title") or title
-                duration = float(info.get("duration") or 0.0)
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(clean_url, download=run_whisper)
+                    title = custom_title or info.get("title") or title
+                    duration = float(info.get("duration") or duration)
 
-            audio_file = os.path.join(tmpdir, f"{vid}.mp3")
-            if run_whisper and os.path.exists(audio_file):
-                asr_result = LocalWhisperService.transcribe_audio(audio_file)
-                transcript_segments = asr_result["segments"]
-                if asr_result["duration"] > 0:
-                    duration = asr_result["duration"]
-                whisper_used = True
+                audio_file = os.path.join(tmpdir, f"{vid}.mp3")
+                if run_whisper and os.path.exists(audio_file):
+                    asr_result = LocalWhisperService.transcribe_audio(audio_file)
+                    transcript_segments = asr_result["segments"]
+                    if asr_result["duration"] > 0:
+                        duration = asr_result["duration"]
+                    whisper_used = True
+        except Exception as ydl_err:
+            logger.warning(f"yt-dlp audio/Whisper skipped for {vid} ({ydl_err}); falling back to oEmbed + concept partitioning.")
+            try:
+                import httpx
+                r = httpx.get(
+                    f"https://www.youtube.com/oembed?url={clean_url}&format=json",
+                    timeout=5.0,
+                )
+                if r.status_code == 200 and not custom_title:
+                    title = r.json().get("title") or title
+            except Exception:
+                pass
 
         concepts = (
             db.query(Concept)
