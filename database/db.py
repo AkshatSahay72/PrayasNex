@@ -26,12 +26,12 @@ except ImportError:
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-# Ensure proper driver specification for PostgreSQL URLs
+# Ensure proper driver specification for PostgreSQL URLs (prefer psycopg2 for Neon PgBouncer)
 if DATABASE_URL.startswith("postgresql://"):
-    if HAS_PSYCOPG:
-        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
-    elif HAS_PSYCOPG2:
+    if HAS_PSYCOPG2:
         DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+    elif HAS_PSYCOPG:
+        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 elif DATABASE_URL.startswith("postgresql+psycopg://"):
     if not HAS_PSYCOPG and HAS_PSYCOPG2:
         DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
@@ -48,6 +48,8 @@ else:
     connect_args = {"connect_timeout": 15}
     if DATABASE_URL.startswith("postgresql+psycopg://"):
         connect_args["prepare_threshold"] = None  # Required for Neon PgBouncer pooler
+    elif DATABASE_URL.startswith("postgresql+psycopg2://"):
+        engine_kwargs["use_native_hstore"] = False  # Avoid PgBouncer on_connect hstore OID probe
     engine_kwargs["connect_args"] = connect_args
     engine_kwargs["pool_pre_ping"] = True
     engine_kwargs["pool_recycle"] = 300
