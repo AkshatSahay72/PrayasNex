@@ -58,12 +58,13 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Configure CORS for frontend access (supporting localhost, custom domains, and Vercel deployments)
+# Configure CORS for frontend access (never combine wildcard '*' with allow_credentials=True)
+cors_origins = ["*"] if settings.ENVIRONMENT == "development" or "*" in settings.cors_origins_list else settings.cors_origins_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.ENVIRONMENT == "development" or "*" in settings.cors_origins_list else settings.cors_origins_list,
+    allow_origins=cors_origins,
     allow_origin_regex=r"https://.*\.vercel\.app",
-    allow_credentials=True,
+    allow_credentials=(cors_origins != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )

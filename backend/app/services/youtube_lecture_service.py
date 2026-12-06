@@ -172,7 +172,16 @@ class YouTubeLectureService:
         if not topic:
             raise ValueError(f"Topic '{topic_id}' not found.")
 
-        vid = extract_youtube_id(youtube_url)
+        raw = youtube_url.strip()
+        if not (
+            re.match(r"^[0-9A-Za-z_-]{11}$", raw)
+            or re.match(r"^https?://(www\.|m\.)?(youtube\.com|youtu\.be)/", raw, re.IGNORECASE)
+        ):
+            raise ValueError("Invalid YouTube URL or video ID. Only youtube.com / youtu.be links are allowed.")
+
+        vid = extract_youtube_id(raw)
+        if not re.match(r"^[0-9A-Za-z_-]{11}$", vid):
+            raise ValueError("Could not extract a valid 11-character YouTube video ID.")
         clean_url = f"https://www.youtube.com/watch?v={vid}"
 
         transcript_segments: List[Dict[str, Any]] = []

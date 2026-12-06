@@ -43,9 +43,16 @@ async def evaluate_voice_or_text(
     needs_human_review = False
 
     if audio is not None:
-        suffix = os.path.splitext(audio.filename or "recording.webm")[1] or ".webm"
+        MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MB upload cap
+        ALLOWED_EXTS = {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".flac"}
+        suffix = os.path.splitext(audio.filename or "recording.webm")[1].lower() or ".webm"
+        if suffix not in ALLOWED_EXTS:
+            raise HTTPException(status_code=400, detail="Unsupported audio format.")
+        content = await audio.read(MAX_AUDIO_BYTES + 1)
+        if len(content) > MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Audio file exceeds 15 MB limit.")
+
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            content = await audio.read()
             tmp.write(content)
             tmp_path = tmp.name
 
