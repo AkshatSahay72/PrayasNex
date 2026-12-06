@@ -377,7 +377,7 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
             tone="cream"
             hoverable
           >
-            {ctx ? (
+            {(dashboard?.total_attempts || 0) > 0 && ctx ? (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--pn-text-secondary)]">
@@ -414,9 +414,9 @@ export const StudentOverviewPage: React.FC<StudentOverviewPageProps> = ({
               </div>
             ) : (
               <EmptyState
-                title="No curriculum loaded yet"
-                description="Explore My Learning to browse subjects or generate a new subject with AI."
-                action={<PrimaryButton onClick={() => onNavigateTab('learning')}>Go to My Learning</PrimaryButton>}
+                title="Choose a subject to begin"
+                description="You don't have any learning history yet. Browse subjects, generate your own course, or start a baseline diagnostic."
+                action={<PrimaryButton onClick={() => onNavigateTab('learning')}>Browse Curriculum</PrimaryButton>}
               />
             )}
           </DashboardCard>

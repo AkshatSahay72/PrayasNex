@@ -52,3 +52,5 @@ yarn-error.log*
 .idea/
 *.swp
 *.swo
+.neon
+node_modules/

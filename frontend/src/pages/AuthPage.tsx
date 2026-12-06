@@ -238,7 +238,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         required
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="Priya Sharma"
+                        placeholder="Your name"
                         className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--pn-bg)] border border-[var(--pn-border)] text-[var(--pn-text)] placeholder:text-[var(--pn-text-secondary)] focus:outline-none focus:border-[#3B82F6]"
                       />
                     </div>

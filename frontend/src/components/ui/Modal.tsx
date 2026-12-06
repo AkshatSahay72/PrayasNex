@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { HelpCircle, X } from 'lucide-react';
 import { PrimaryButton, SecondaryButton } from './Buttons';
 
@@ -34,20 +35,20 @@ export const Modal: React.FC<ModalProps> = ({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#182230]/45 dark:bg-black/70 backdrop-blur-[2px] p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#182230]/45 dark:bg-black/70 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidthClass} rounded-2xl bg-[var(--pn-surface)] border border-[var(--pn-border)] shadow-[var(--pn-shadow-lg)] p-6 space-y-5 my-8 animate-fade-up`}
+        className={`w-full ${maxWidthClass} max-h-[85vh] flex flex-col rounded-2xl bg-[var(--pn-surface)] border border-[var(--pn-border)] shadow-[var(--pn-shadow-lg)] p-6 space-y-5 animate-fade-up`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 pb-3 border-b border-[var(--pn-border)]">
+        <div className="flex items-start justify-between gap-4 pb-3 border-b border-[var(--pn-border)] shrink-0">
           <div>
-            <h3 className="text-lg font-bold text-[var(--pn-navy)] dark:text-[var(--pn-text)]">{title}</h3>
+            <h3 className="text-lg font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">{title}</h3>
             {subtitle && (
               <p className="text-xs text-[var(--pn-text-secondary)] mt-0.5">{subtitle}</p>
             )}
@@ -61,9 +62,12 @@ export const Modal: React.FC<ModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {children}
+        <div className="overflow-y-auto pr-1 space-y-4">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

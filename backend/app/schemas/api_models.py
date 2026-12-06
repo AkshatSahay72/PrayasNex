@@ -389,6 +389,7 @@ class GenerateCurriculumRequest(BaseModel):
     description: Optional[str] = None
     num_topics: Optional[int] = 3
     concepts_per_topic: Optional[int] = 2
+    student_id: Optional[str] = None
 
 
 class GenerateConceptRequest(BaseModel):

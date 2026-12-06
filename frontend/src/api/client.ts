@@ -237,6 +237,7 @@ export const apiClient = {
     description?: string;
     num_topics?: number;
     concepts_per_topic?: number;
+    student_id?: string;
   }): Promise<SubjectDetail> {
     const res = await authFetch(`${API_BASE}/subjects/ai-generate`, {
       method: 'POST',

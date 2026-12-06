@@ -1,10 +1,50 @@
 import logging
 import math
 import os
+import subprocess
 import threading
+import wave
 from typing import Dict, Any, List, Optional
+import numpy as np
 
 logger = logging.getLogger("local_whisper_service")
+
+
+def _decode_audio_to_float32(audio_path: str) -> np.ndarray:
+    """
+    Decodes any browser audio format (.webm, .ogg, .mp3, .wav, .m4a) to
+    16kHz mono float32 NumPy array using ffmpeg (bypassing PyAV metadata_errors bug).
+    """
+    try:
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-y",
+                "-i",
+                audio_path,
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-f",
+                "f32le",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return np.frombuffer(proc.stdout, dtype=np.float32)
+    except Exception as e:
+        logger.warning(f"ffmpeg decode failed ({e}), trying wave fallback")
+
+    # Fallback for plain PCM WAV files
+    with wave.open(audio_path, "rb") as wf:
+        frames = wf.readframes(wf.getnframes())
+        audio_int16 = np.frombuffer(frames, dtype=np.int16)
+        return (audio_int16.astype(np.float32) / 32768.0)
 
 
 class LocalWhisperService:
@@ -17,8 +57,8 @@ class LocalWhisperService:
 
     _model = None
     _lock = threading.Lock()
-    ABSTAIN_THRESHOLD = 0.45
-    HUMAN_REVIEW_THRESHOLD = 0.65
+    ABSTAIN_THRESHOLD = 0.35
+    HUMAN_REVIEW_THRESHOLD = 0.55
 
     @classmethod
     def _get_model(cls):
@@ -44,11 +84,23 @@ class LocalWhisperService:
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
         model = cls._get_model()
+        audio_array = _decode_audio_to_float32(audio_path)
+        if audio_array.size == 0:
+            return {
+                "text": "",
+                "segments": [],
+                "avg_confidence": 0.0,
+                "abstained": True,
+                "needs_human_review": True,
+                "language": language or "en",
+                "duration": 0.0,
+            }
+
         segments_iter, info = model.transcribe(
-            audio_path,
+            audio_array,
             language=language,
             beam_size=3,
-            vad_filter=True,
+            vad_filter=False,
         )
 
         segments: List[Dict[str, Any]] = []

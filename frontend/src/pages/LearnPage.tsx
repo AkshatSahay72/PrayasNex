@@ -217,6 +217,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         description: aiSubjectDesc.trim() || undefined,
         num_topics: Number(aiTopicCount) || 3,
         concepts_per_topic: Number(aiConceptCount) || 2,
+        student_id: studentId,
       });
       showToast(`Curriculum "${generated.name}" generated`, { variant: 'success' });
       resetForms();

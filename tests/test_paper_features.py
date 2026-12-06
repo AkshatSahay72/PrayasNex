@@ -253,3 +253,116 @@ def test_spaced_repetition_pre_diag_bottlenecks_and_export():
     exp_csv = client.get("/api/teacher/export-research-logs?format=csv", headers=t_headers)
     assert exp_csv.status_code == 200
     assert "bkt_mastery" in exp_csv.text
+
+
+def test_new_account_dashboard_shows_not_started_not_weak():
+    _ensure_seeded()
+    import uuid
+    email = f"fresh_{uuid.uuid4().hex[:8]}@example.edu"
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Fresh User", "email": email, "password": "password123", "role": "student"},
+    )
+    assert reg.status_code == 200
+    uid = reg.json()["student"]["id"]
+    h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    dash = client.get(f"/api/students/{uid}/dashboard", headers=h)
+    assert dash.status_code == 200
+    assert dash.json()["total_attempts"] == 0
+    assert dash.json()["active_recommendation"]["action_type"] == "get_started"
+
+
+def test_voice_rejects_gibberish_and_offtopic_bullshit():
+    _ensure_seeded()
+    h = _student_auth()
+    gib_res = client.post(
+        "/api/voice/evaluate",
+        data={
+            "student_id": "demo-student-1",
+            "concept_id": "ml.optimization.gradient_descent",
+            "prompt_text": "Explain gradient descent.",
+            "typed_response": "asdf qwer zxcv hjkl",
+        },
+        headers=h,
+    )
+    assert gib_res.status_code == 200
+    assert gib_res.json()["academic_score"] == 0.0
+    assert gib_res.json()["communication_score"] <= 0.1
+
+    off_res = client.post(
+        "/api/voice/evaluate",
+        data={
+            "student_id": "demo-student-1",
+            "concept_id": "ml.optimization.gradient_descent",
+            "prompt_text": "Explain gradient descent.",
+            "typed_response": "I really love eating pepperoni pizza and watching movies on Friday nights.",
+        },
+        headers=h,
+    )
+    assert off_res.status_code == 200
+    assert off_res.json()["academic_score"] == 0.0
+
+
+def test_fresh_user_starts_empty_and_creates_custom_subject():
+    _ensure_seeded()
+    import uuid
+    email = f"custom_{uuid.uuid4().hex[:8]}@example.edu"
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Custom Learner", "email": email, "password": "password123", "role": "student"},
+    )
+    assert reg.status_code == 200
+    uid = reg.json()["student"]["id"]
+    h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Brand new user should have 0 forced subjects, 0 lectures, 0 graph nodes
+    assert client.get(f"/api/subjects?student_id={uid}", headers=h).json() == []
+    assert client.get(f"/api/lectures?student_id={uid}", headers=h).json() == []
+    assert client.get(f"/api/knowledge-graph?student_id={uid}", headers=h).json()["nodes"] == []
+
+    # User creates their own custom subject
+    created = client.post(
+        "/api/subjects",
+        json={"name": "Organic Chemistry", "description": "Custom path"},
+        headers=h,
+    )
+    assert created.status_code == 200
+    user_subjs = client.get(f"/api/subjects?student_id={uid}", headers=h).json()
+    assert len(user_subjs) == 1
+    assert user_subjs[0]["name"] == "Organic Chemistry"
+
+
+def test_retake_excludes_previously_solved_questions():
+    _ensure_seeded()
+    import uuid
+    email = f"retake_{uuid.uuid4().hex[:8]}@example.edu"
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Retake Learner", "email": email, "password": "password123", "role": "student"},
+    )
+    h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    client.post("/api/subjects/subject.ml/enroll", headers=h)
+
+    qs1 = client.get("/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=2", headers=h).json()
+    assert len(qs1) == 2
+
+    # Answer qs1[0] correctly (find correct option from DB)
+    from database.db import SessionLocal
+    from backend.app.models.schema import Question
+    db = SessionLocal()
+    q_row = db.query(Question).filter(Question.id == qs1[0]["id"]).first()
+    corr_opt = q_row.correct_option
+    db.close()
+
+    client.post(
+        "/api/assessments/submit",
+        json={
+            "concept_id": "ml.optimization.gradient_descent",
+            "answers": [{"question_id": qs1[0]["id"], "selected_option": corr_opt}],
+        },
+        headers=h,
+    )
+
+    qs2 = client.get("/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=2", headers=h).json()
+    assert all(q["id"] != qs1[0]["id"] for q in qs2)
