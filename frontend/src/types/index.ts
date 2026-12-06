@@ -9,7 +9,7 @@ export interface SecureQuestion {
   concept_name?: string;
   question_text: string;
   options: OptionItem[];
-  difficulty: 'easy' | 'medium' | 'hard';
+  difficulty: 'easy' | 'medium' | 'hard' | string;
 }
 
 export interface QuestionEvaluationItem {
@@ -22,11 +22,13 @@ export interface QuestionEvaluationItem {
   explanation: string;
 }
 
+export type MasteryStatus = 'weak' | 'needs_practice' | 'strong' | 'not_started';
+
 export interface RecommendationItem {
   student_id: string;
   concept_id: string;
   concept_name: string;
-  status: 'weak' | 'needs_practice' | 'strong' | 'not_started';
+  status: MasteryStatus;
   action_type: 'review_prerequisite' | 'review_concept' | 'practice_more' | 'advance_next';
   title: string;
   recommendation: string;
@@ -57,7 +59,7 @@ export interface ConceptProgressItem {
   attempts_count: number;
   correct_count: number;
   mastery_score: number;
-  status: 'weak' | 'needs_practice' | 'strong' | 'not_started';
+  status: MasteryStatus;
   last_updated?: string;
 }
 
@@ -80,7 +82,7 @@ export interface ConceptSummary {
   prerequisite_concept_id?: string;
   prerequisite_concept_name?: string;
   questions_count: number;
-  student_status: 'weak' | 'needs_practice' | 'strong' | 'not_started';
+  student_status: MasteryStatus;
   student_mastery: number;
 }
 
@@ -295,9 +297,26 @@ export interface RetestItem {
   created_at?: string;
 }
 
+export interface KnowledgeGraphNode {
+  id: string;
+  name: string;
+  topic_id: string;
+  mastery: number;
+  status: MasteryStatus | string;
+}
+
+export interface KnowledgeGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  weight: number;
+  is_expert_validated: boolean;
+  validated_by?: string;
+}
+
 export interface KnowledgeGraphData {
-  nodes: { id: string; name: string; topic_id: string; mastery: number; status: string }[];
-  edges: { id: string; source: string; target: string; weight: number; is_expert_validated: boolean; validated_by?: string }[];
+  nodes: KnowledgeGraphNode[];
+  edges: KnowledgeGraphEdge[];
 }
 
 export interface DynamicNotesBundle {
@@ -308,3 +327,125 @@ export interface DynamicNotesBundle {
   combined_notes: { title: string; note_type: string; markdown_content: string };
 }
 
+export interface BadgeItem {
+  id: string;
+  name: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface GamificationProfile {
+  student_id: string;
+  xp: number;
+  level: number;
+  xp_into_level: number;
+  xp_for_next_level: number;
+  streak_days: number;
+  mistakes_learned_from: number;
+  badges: BadgeItem[];
+}
+
+export interface DueReviewItem {
+  concept_id: string;
+  concept_name: string;
+  mastery: number;
+  review_interval_days: number;
+  next_review_at: string | null;
+  status: string;
+}
+
+export interface TeacherSuggestionItem {
+  id: string;
+  teacher_id: string;
+  teacher_name: string;
+  student_id: string;
+  concept_id: string;
+  concept_name: string;
+  message: string;
+  priority: 'high' | 'normal' | string;
+  is_completed: boolean;
+  created_at: string;
+}
+
+export interface MentorItem {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface TeacherVoiceItem {
+  id: string;
+  student_id: string;
+  concept_id: string;
+  concept_name: string;
+  transcript: string;
+  asr_confidence: number;
+  abstained: boolean;
+  needs_human_review: boolean;
+  academic_score: number;
+  communication_score: number;
+  teacher_override_academic?: number | null;
+  teacher_notes?: string | null;
+  created_at?: string;
+}
+
+export interface TeacherOverviewData {
+  metrics: {
+    flagged_asr_count: number;
+    total_voice_responses: number;
+    unresolved_mistakes: number;
+    retest_count: number;
+    average_retest_gain: number;
+    validated_edges: number;
+    total_edges: number;
+  };
+  flagged_voice_responses: TeacherVoiceItem[];
+  recent_voice_responses: TeacherVoiceItem[];
+  prerequisite_edges: KnowledgeGraphEdge[];
+}
+
+export interface TeacherStudentRow {
+  id: string;
+  name: string;
+  email: string;
+  xp: number;
+  level: number;
+  assigned_teacher_id?: string | null;
+  overall_mastery: number;
+  weak_concept_count: number;
+  unresolved_mistakes: number;
+}
+
+export interface InspectedStudentDetail {
+  student: {
+    id: string;
+    name: string;
+    email: string;
+    xp: number;
+    level: number;
+    assigned_teacher_id?: string | null;
+  };
+  concepts: {
+    concept_id: string;
+    concept_name: string;
+    mastery: number;
+    status: string;
+    attempts_count: number;
+  }[];
+  unresolved_mistakes: {
+    id: string;
+    concept_id: string;
+    question_text: string;
+    diagnostic_feedback: string;
+    recurrence_count: number;
+  }[];
+  suggestions: TeacherSuggestionItem[];
+}
+
+export interface ClassBottleneckItem {
+  concept_id: string;
+  concept_name: string;
+  students_tracked: number;
+  struggling_count: number;
+  average_mastery: number;
+}

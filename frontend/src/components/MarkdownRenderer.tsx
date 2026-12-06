@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -12,35 +12,37 @@ interface MarkdownRendererProps {
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, className = '' }) => {
   return (
-    <div className={`markdown-body text-[#d6dce8] leading-relaxed space-y-3 ${className}`}>
+    <div className={`study-prose space-y-3 ${className}`}>
       <ReactMarkdown
         remarkPlugins={[remarkMath, remarkGfm]}
         rehypePlugins={[rehypeKatex]}
         components={{
           h1: ({ children }) => (
-            <h1 className="text-xl font-bold text-white border-b border-[#27272A] pb-2 mt-4 mb-3">
+            <h1 className="text-xl sm:text-2xl font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9] border-b border-[var(--pn-border)] pb-2.5 mt-4 mb-3">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-lg font-semibold text-blue-300 mt-5 mb-2 flex items-center gap-2">
+            <h2 className="text-lg font-bold text-[var(--pn-navy)] dark:text-[#7CAEFF] mt-6 mb-2">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="text-base font-semibold text-emerald-300 mt-4 mb-1.5">{children}</h3>
+            <h3 className="text-base font-semibold text-[var(--pn-text)] mt-4 mb-1.5">{children}</h3>
           ),
-          p: ({ children }) => <p className="text-sm text-[#cfd6e4] leading-7">{children}</p>,
+          p: ({ children }) => <p className="text-sm sm:text-[15px] text-[var(--pn-text)] leading-7">{children}</p>,
           ul: ({ children }) => (
-            <ul className="list-disc pl-5 space-y-1.5 text-sm text-[#cfd6e4]">{children}</ul>
+            <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-[15px] text-[var(--pn-text)]">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-decimal pl-5 space-y-1.5 text-sm text-[#cfd6e4]">{children}</ol>
+            <ol className="list-decimal pl-5 space-y-1.5 text-sm sm:text-[15px] text-[var(--pn-text)]">{children}</ol>
           ),
           li: ({ children }) => <li className="leading-6">{children}</li>,
-          strong: ({ children }) => <strong className="font-semibold text-white">{children}</strong>,
+          strong: ({ children }) => (
+            <strong className="font-semibold text-[var(--pn-navy)] dark:text-white">{children}</strong>
+          ),
           blockquote: ({ children }) => (
-            <blockquote className="border-l-4 border-blue-500 bg-blue-500/10 px-4 py-2.5 rounded-r-lg text-sm text-blue-100 my-3">
+            <blockquote className="border-l-4 border-[#3B82F6] bg-[var(--pn-sky)] px-4 py-3 rounded-r-xl text-sm text-[var(--pn-navy)] dark:text-[#E2E8F0] my-3">
               {children}
             </blockquote>
           ),
@@ -48,7 +50,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
             const isBlock = Boolean(codeClass);
             if (isBlock) {
               return (
-                <pre className="p-3.5 rounded-lg bg-[#0D0D0E] border border-[#27272A] overflow-x-auto text-xs font-mono text-emerald-300 my-3">
+                <pre className="p-4 rounded-xl bg-[#182230] border border-[#28374E] overflow-x-auto text-xs font-mono text-[#E2E8F0] my-3">
                   <code className={codeClass} {...props}>
                     {children}
                   </code>
@@ -57,7 +59,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
             }
             return (
               <code
-                className="px-1.5 py-0.5 rounded bg-[#1a202e] text-amber-300 font-mono text-xs"
+                className="px-1.5 py-0.5 rounded-md bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] text-[#2563EB] dark:text-[#7CAEFF] font-mono text-xs"
                 {...props}
               >
                 {children}
@@ -65,19 +67,17 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
             );
           },
           table: ({ children }) => (
-            <div className="overflow-x-auto my-3">
-              <table className="w-full text-xs border-collapse border border-[#242c3d] rounded-lg overflow-hidden">
-                {children}
-              </table>
+            <div className="overflow-x-auto my-4 rounded-xl border border-[var(--pn-border)]">
+              <table className="w-full text-xs border-collapse">{children}</table>
             </div>
           ),
           th: ({ children }) => (
-            <th className="bg-[#161b26] border border-[#242c3d] px-3 py-2 text-left font-semibold text-white">
+            <th className="bg-[var(--pn-surface-subtle)] border-b border-[var(--pn-border)] px-3 py-2 text-left font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="border border-[#242c3d] px-3 py-2 text-[#cfd6e4]">{children}</td>
+            <td className="border-t border-[var(--pn-border)] px-3 py-2 text-[var(--pn-text)]">{children}</td>
           ),
         }}
       >

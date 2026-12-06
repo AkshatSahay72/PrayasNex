@@ -1,28 +1,27 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  Play,
-  Search,
-  Mic,
-  MicOff,
-  Clock,
   AlertTriangle,
-  Sliders,
-  Loader2,
-  MessageSquare,
-  ArrowRight
+  ArrowRight,
+  Clock,
+  Search,
+  Sparkles,
+  Video,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import type {
-  SubjectDetail,
-  LectureDetail,
-  RecommendedClip,
-  StudentPreferences,
   InterventionDecision,
-  VoiceEvaluationResult,
+  LectureDetail,
+  LectureSegment,
+  RecommendedClip,
+  SubjectDetail,
   YouTubeSearchResult,
-  LectureSegment
 } from '../types';
+import { DashboardCard } from '../components/ui/Cards';
+import { VideoClipCard } from '../components/ui/VideoClipCard';
+import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
+import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
 
 interface LectureStudioPageProps {
   onStartTest: (conceptId: string) => void;
@@ -30,8 +29,8 @@ interface LectureStudioPageProps {
 }
 
 const formatTime = (sec: number) => {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+  const m = Math.floor(Math.max(0, sec) / 60);
+  const s = Math.floor(Math.max(0, sec) % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
 };
 
@@ -39,7 +38,8 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
   onStartTest,
   onOpenConceptStudy,
 }) => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const { showToast } = useToast();
   const STUDENT_ID = user?.id || 'demo-student-1';
 
   const [subjects, setSubjects] = useState<SubjectDetail[]>([]);
@@ -51,43 +51,82 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
   const [seekEnd, setSeekEnd] = useState<number | null>(null);
   const [focusedClipMode, setFocusedClipMode] = useState<boolean>(true);
   const [activeClipName, setActiveClipName] = useState<string | null>(null);
+  const [clipCompletedNotice, setClipCompletedNotice] = useState(false);
 
   const [ytQuery, setYtQuery] = useState('gradient descent machine learning lecture');
   const [ytResults, setYtResults] = useState<YouTubeSearchResult[]>([]);
   const [searchingYt, setSearchingYt] = useState(false);
   const [ingestingUrl, setIngestingUrl] = useState<string | null>(null);
-  const [selectedTopicId, setSelectedTopicId] = useState('ml.optimization');
+  const [selectedTopicId, setSelectedTopicId] = useState('topic.ml.optimization');
 
-  const [prefs, setPrefs] = useState<StudentPreferences | null>(null);
   const [intervention, setIntervention] = useState<InterventionDecision | null>(null);
-  const [showPrefs, setShowPrefs] = useState(false);
-
-  const [voiceConceptId, setVoiceConceptId] = useState('ml.optimization.gradient_descent');
-  const [typedAnswer, setTypedAnswer] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
-  const [evaluatingVoice, setEvaluatingVoice] = useState(false);
-  const [voiceResult, setVoiceResult] = useState<VoiceEvaluationResult | null>(null);
+  const [activeConceptId, setActiveConceptId] = useState('ml.optimization.gradient_descent');
+  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Pre-Lecture 5-Min Diagnostic Gate
+  // Pre-lecture 5-min diagnostic
   const [showPreDiag, setShowPreDiag] = useState(false);
-  const [preDiagPrompts, setPreDiagPrompts] = useState<any[]>([]);
+  const [preDiagPrompts, setPreDiagPrompts] = useState<
+    { concept_id: string; concept_name: string; prompt: string; t_start: number; t_end: number }[]
+  >([]);
   const [preDiagAnswers, setPreDiagAnswers] = useState<Record<string, string>>({});
   const [preDiagSubmitting, setPreDiagSubmitting] = useState(false);
 
-  // Live YouTube IFrame API Sync + Auto-Pause
-  const [clipCompletedNotice, setClipCompletedNotice] = useState(false);
   const ytPlayerRef = useRef<any>(null);
   const playerContainerId = 'prayasnex-yt-player';
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const selectLecture = async (lec: LectureDetail) => {
+    setActiveLecture(lec);
+    setCurrentTime(0);
+    setSeekStart(0);
+    setSeekEnd(null);
+    setActiveClipName(null);
+    setClipCompletedNotice(false);
+    if (lec.segments.length > 0) setActiveConceptId(lec.segments[0].concept_id);
+
+    try {
+      const clips = await apiClient.getRecommendedClips(lec.id, STUDENT_ID);
+      setRecommendedClips(clips);
+      if (clips.length > 0) {
+        const top = clips[0];
+        setSeekStart(Math.floor(top.t_start));
+        setSeekEnd(Math.floor(top.t_end));
+        setCurrentTime(top.t_start);
+        setActiveClipName(top.concept_name);
+        setActiveConceptId(top.concept_id);
+      }
+    } catch {
+      setRecommendedClips([]);
+    }
+  };
 
   useEffect(() => {
-    loadInitialData();
+    let active = true;
+    const loadInitial = async () => {
+      try {
+        setLoading(true);
+        const [subjs, lecs] = await Promise.all([
+          apiClient.getSubjects(STUDENT_ID).catch(() => []),
+          apiClient.getLectures(),
+        ]);
+        if (!active) return;
+        setSubjects(subjs);
+        setLectures(lecs);
+        if (subjs[0]?.topics[0]?.id) setSelectedTopicId(subjs[0].topics[0].id);
+        if (lecs.length > 0) await selectLecture(lecs[0]);
+      } catch (err: any) {
+        if (active) setErrorMsg(err?.message || 'Failed to load lectures.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadInitial();
+    return () => {
+      active = false;
+    };
   }, [STUDENT_ID]);
 
-  // YouTube IFrame Player API: live timestamp sync + auto-pause at clip end
+  // Live YouTube IFrame Player API Sync + Auto-Pause
   useEffect(() => {
     if (!activeLecture) return;
     let pollTimer: number | undefined;
@@ -147,58 +186,6 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
     };
   }, [activeLecture?.youtube_video_id, seekStart, seekEnd, focusedClipMode]);
 
-  const loadInitialData = async () => {
-    try {
-      const [subjs, lecs, prefData] = await Promise.all([
-        apiClient.getSubjects(STUDENT_ID),
-        apiClient.getLectures(),
-        apiClient.getPreferences(STUDENT_ID),
-      ]);
-      setSubjects(subjs);
-      setLectures(lecs);
-      setPrefs(prefData);
-      if (lecs.length > 0) selectLecture(lecs[0]);
-      if (subjs.length > 0 && subjs[0].topics.length > 0) setSelectedTopicId(subjs[0].topics[0].id);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load lecture data.');
-    }
-  };
-
-  const selectLecture = async (lec: LectureDetail) => {
-    setActiveLecture(lec);
-    setCurrentTime(0);
-    setSeekStart(0);
-    setSeekEnd(null);
-    setActiveClipName(null);
-    if (lec.segments.length > 0) setVoiceConceptId(lec.segments[0].concept_id);
-
-    try {
-      const clips: RecommendedClip[] = await apiClient.getRecommendedClips(lec.id, STUDENT_ID);
-      setRecommendedClips(clips);
-      if (clips.length > 0) {
-        const top = clips[0];
-        setSeekStart(Math.floor(top.t_start));
-        setSeekEnd(Math.floor(top.t_end));
-        setCurrentTime(top.t_start);
-        setActiveClipName(top.concept_name);
-        setVoiceConceptId(top.concept_id);
-      }
-    } catch {
-      setRecommendedClips([]);
-    }
-  };
-
-  const jumpToClip = (tStart: number, conceptId?: string, tEnd?: number, conceptName?: string) => {
-    setSeekStart(Math.floor(tStart));
-    setSeekEnd(tEnd !== undefined ? Math.floor(tEnd) : null);
-    setCurrentTime(tStart);
-    setActiveClipName(conceptName || null);
-    if (conceptId) {
-      setVoiceConceptId(conceptId);
-      triggerIntervention(conceptId, tStart);
-    }
-  };
-
   const triggerIntervention = async (conceptId: string, t: number) => {
     try {
       const res = await apiClient.computeIntervention({
@@ -209,7 +196,20 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
       });
       setIntervention(res);
     } catch {
-      // ignore
+      // ignore transient
+    }
+  };
+
+  const jumpToClip = (tStart: number, conceptId?: string, tEnd?: number, conceptName?: string) => {
+    setFocusedClipMode(true);
+    setSeekStart(Math.floor(tStart));
+    setSeekEnd(tEnd !== undefined ? Math.floor(tEnd) : null);
+    setCurrentTime(tStart);
+    setActiveClipName(conceptName || null);
+    setClipCompletedNotice(false);
+    if (conceptId) {
+      setActiveConceptId(conceptId);
+      triggerIntervention(conceptId, tStart);
     }
   };
 
@@ -222,7 +222,7 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
       const res = await apiClient.searchYouTubeLectures(ytQuery, 4);
       setYtResults(res);
     } catch (err: any) {
-      setErrorMsg(err.message || 'YouTube search failed.');
+      setErrorMsg(err?.message || 'YouTube search failed.');
     } finally {
       setSearchingYt(false);
     }
@@ -232,7 +232,7 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
     setIngestingUrl(yt.url);
     setErrorMsg(null);
     try {
-      const newLec: LectureDetail = await apiClient.ingestYouTubeLecture({
+      const newLec = await apiClient.ingestYouTubeLecture({
         topic_id: selectedTopicId,
         youtube_url: yt.url,
         title: yt.title,
@@ -241,636 +241,399 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
       setLectures((prev) => [newLec, ...prev]);
       await selectLecture(newLec);
       setYtResults([]);
+      showToast('Lecture indexed with Whisper segments', { variant: 'success' });
     } catch (err: any) {
-      setErrorMsg(err.message || 'Whisper transcription failed.');
+      setErrorMsg(err?.message || 'Lecture ingestion failed.');
     } finally {
       setIngestingUrl(null);
     }
   };
 
-  const togglePreference = async (key: keyof StudentPreferences) => {
-    if (!prefs) return;
-    const updated = await apiClient.updatePreferences(STUDENT_ID, { [key]: !prefs[key] });
-    setPrefs(updated);
-  };
+  if (loading) {
+    return <LoadingSkeleton cards={0} rows={4} />;
+  }
 
-  const startRecording = async () => {
-    if (!prefs?.voice_consent_given) {
-      setErrorMsg('Enable voice consent in Preferences or use the text explanation box.');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-      };
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        await submitVoiceBlob(blob);
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start(250);
-      setIsRecording(true);
-      setErrorMsg(null);
-    } catch {
-      setErrorMsg('Microphone unavailable. Use the text explanation box instead.');
-    }
-  };
-
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-    }
-  };
-
-  const submitVoiceBlob = async (blob: Blob) => {
-    setEvaluatingVoice(true);
-    setErrorMsg(null);
-    try {
-      const fd = new FormData();
-      fd.append('student_id', STUDENT_ID);
-      fd.append('concept_id', voiceConceptId);
-      fd.append('prompt_text', 'Explain this concept in your own words.');
-      fd.append('audio', blob, 'student_answer.webm');
-      setVoiceResult(await apiClient.evaluateVoiceOrText(fd));
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Voice evaluation failed.');
-    } finally {
-      setEvaluatingVoice(false);
-    }
-  };
-
-  const submitTypedExplanation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!typedAnswer.trim()) return;
-    setEvaluatingVoice(true);
-    setErrorMsg(null);
-    try {
-      const fd = new FormData();
-      fd.append('student_id', STUDENT_ID);
-      fd.append('concept_id', voiceConceptId);
-      fd.append('prompt_text', 'Explain this concept in your own words.');
-      fd.append('typed_response', typedAnswer);
-      setVoiceResult(await apiClient.evaluateVoiceOrText(fd));
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Evaluation failed.');
-    } finally {
-      setEvaluatingVoice(false);
-    }
-  };
-
+  const allTopics = subjects.flatMap((s) => s.topics);
   const activeSegments: LectureSegment[] = activeLecture
     ? activeLecture.segments.filter((s) => currentTime >= s.t_start && currentTime < s.t_end)
     : [];
 
-  const allTopics = subjects.flatMap((s) => s.topics);
-
   return (
     <div className="space-y-6">
-      <header className="border-b border-[#27272A] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
-            Lecture Clips
-          </p>
-          <h1 className="text-2xl font-semibold text-[#FAFAFA] mt-1">
-            Focused Concept Video Clips
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#3B82F6] dark:text-[#7CAEFF]">
+            Targeted Video Learning
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold font-heading text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+            Lectures
           </h1>
-          <p className="text-sm text-[#A1A1AA] mt-1 max-w-[65ch]">
-            Watch only the exact lecture segments you need. Search YouTube lectures, index timestamps locally with Whisper, and test your understanding.
+          <p className="text-sm text-[var(--pn-text-secondary)] max-w-2xl">
+            Watch only the exact concept-aligned lecture clips you need, inspect timestamped transcripts, and check readiness before moving on.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 self-start">
-          {activeLecture && (
-            <button
-              onClick={async () => {
-                const prompts = await apiClient.getPreLectureDiagnostic(activeLecture.id).catch(() => []);
-                setPreDiagPrompts(prompts);
-                setShowPreDiag((p) => !p);
-              }}
-              className="px-3 py-1.5 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-medium text-white"
-            >
-              5-Min Pre-Lecture Check
-            </button>
-          )}
-          <button
-            onClick={() => setShowPrefs((p) => !p)}
-            className="px-3 py-1.5 rounded-md bg-[#141416] border border-[#27272A] text-xs font-medium text-[#FAFAFA] hover:border-[#3F3F46] inline-flex items-center gap-1.5"
+        {activeLecture && (
+          <PrimaryButton
+            size="sm"
+            leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+            onClick={async () => {
+              const prompts = await apiClient.getPreLectureDiagnostic(activeLecture.id).catch(() => []);
+              setPreDiagPrompts(prompts);
+              setShowPreDiag((p) => !p);
+            }}
           >
-            <Sliders className="w-3.5 h-3.5 text-[#A1A1AA]" />
-            Learning Preferences
-          </button>
-        </div>
+            5-Min Pre-Lecture Check
+          </PrimaryButton>
+        )}
       </header>
 
-      {showPreDiag && preDiagPrompts.length > 0 && (
-        <div className="p-5 rounded-lg bg-[#141416] border border-[#27272A] space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-[#FAFAFA]">Pre-Lecture Diagnostic Gate</h3>
-              <p className="text-xs text-[#A1A1AA]">
-                Answer briefly so we can skip concepts you already know and queue only the clips you need.
-              </p>
-            </div>
-            <button onClick={() => setShowPreDiag(false)} className="text-xs text-[#71717A] hover:text-[#FAFAFA]">
-              Close
-            </button>
-          </div>
-          <div className="space-y-3">
-            {preDiagPrompts.map((p) => (
-              <div key={p.concept_id} className="space-y-1.5 text-xs">
-                <label className="font-medium text-[#FAFAFA] block">{p.prompt}</label>
-                <input
-                  type="text"
-                  value={preDiagAnswers[p.concept_id] || ''}
-                  onChange={(e) => setPreDiagAnswers((prev) => ({ ...prev, [p.concept_id]: e.target.value }))}
-                  placeholder="Type a 1-2 sentence explanation..."
-                  className="w-full px-3 py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] text-[#FAFAFA]"
-                />
-              </div>
-            ))}
-          </div>
-          <button
-            disabled={preDiagSubmitting}
-            onClick={async () => {
-              setPreDiagSubmitting(true);
-              try {
-                for (const p of preDiagPrompts) {
-                  const ans = (preDiagAnswers[p.concept_id] || '').trim();
-                  if (ans) {
-                    const fd = new FormData();
-                    fd.append('student_id', STUDENT_ID);
-                    fd.append('concept_id', p.concept_id);
-                    fd.append('prompt_text', p.prompt);
-                    fd.append('typed_response', ans);
-                    await apiClient.evaluateVoiceOrText(fd);
-                  }
-                }
-                if (activeLecture) {
-                  await selectLecture(activeLecture);
-                }
-                setShowPreDiag(false);
-              } finally {
-                setPreDiagSubmitting(false);
-              }
-            }}
-            className="px-4 py-2 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium"
-          >
-            {preDiagSubmitting ? 'Updating Clip Queue...' : 'Update My Clip Queue'}
-          </button>
-        </div>
-      )}
-
       {errorMsg && (
-        <div className="p-3 rounded-md bg-[#1F1215] border border-[#5B2126] text-[#FCA5A5] text-xs flex items-center gap-2">
+        <div className="p-3.5 rounded-2xl bg-[#FFF0E6] dark:bg-[#38261E] border border-[#E45D5D]/35 text-xs text-[#B91C1C] dark:text-[#FCA5A5] flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {showPrefs && prefs && (
-        <div className="p-5 rounded-lg bg-[#141416] border border-[#27272A] space-y-3">
-          <div className="text-xs font-medium text-[#FAFAFA]">Intervention & Accessibility Settings</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-            {[
-              ['enable_in_lecture_quizzes', 'In-lecture quizzes'],
-              ['enable_auto_pause_prereq', 'Pause for weak prerequisites'],
-              ['enable_concept_highlighting', 'Highlight active concepts'],
-              ['enable_spoken_prompts', 'Spoken reflection prompts'],
-              ['enable_supplementary_exercises', 'Extra practice exercises'],
-              ['voice_consent_given', 'Voice recording consent'],
-              ['prefer_typing_fallback', 'Prefer typing over voice'],
-            ].map(([key, label]) => (
-              <label
-                key={key}
-                className="flex items-center justify-between p-2.5 rounded-md bg-[#0D0D0E] border border-[#27272A] cursor-pointer"
-              >
-                <span className="text-[#A1A1AA]">{label}</span>
+      {/* Pre-Lecture Diagnostic Gate */}
+      {showPreDiag && preDiagPrompts.length > 0 && (
+        <DashboardCard
+          title="Pre-Lecture Diagnostic Gate"
+          subtitle="Briefly explain these concepts so we can tailor your recommended lecture clips"
+          tone="sky"
+          action={
+            <SecondaryButton size="sm" onClick={() => setShowPreDiag(false)}>
+              Close
+            </SecondaryButton>
+          }
+        >
+          <div className="space-y-4">
+            {preDiagPrompts.map((p) => (
+              <div key={p.concept_id} className="space-y-1.5 text-xs">
+                <label className="font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9] block">
+                  {p.prompt}
+                </label>
                 <input
-                  type="checkbox"
-                  checked={Boolean(prefs[key as keyof StudentPreferences])}
-                  onChange={() => togglePreference(key as keyof StudentPreferences)}
-                  className="accent-[#2563EB] w-3.5 h-3.5"
+                  type="text"
+                  value={preDiagAnswers[p.concept_id] || ''}
+                  onChange={(e) =>
+                    setPreDiagAnswers((prev) => ({ ...prev, [p.concept_id]: e.target.value }))
+                  }
+                  placeholder="Write a 1–2 sentence explanation..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--pn-surface)] border border-[var(--pn-border)] text-sm text-[var(--pn-text)]"
                 />
-              </label>
+              </div>
             ))}
+            <PrimaryButton
+              size="sm"
+              loading={preDiagSubmitting}
+              onClick={async () => {
+                setPreDiagSubmitting(true);
+                try {
+                  for (const p of preDiagPrompts) {
+                    const ans = (preDiagAnswers[p.concept_id] || '').trim();
+                    if (ans) {
+                      const fd = new FormData();
+                      fd.append('student_id', STUDENT_ID);
+                      fd.append('concept_id', p.concept_id);
+                      fd.append('prompt_text', p.prompt);
+                      fd.append('typed_response', ans);
+                      await apiClient.evaluateVoiceOrText(fd);
+                    }
+                  }
+                  if (activeLecture) await selectLecture(activeLecture);
+                  await refreshUser();
+                  setShowPreDiag(false);
+                  showToast('Clip recommendations updated', { variant: 'success' });
+                } finally {
+                  setPreDiagSubmitting(false);
+                }
+              }}
+            >
+              Update Recommended Clips
+            </PrimaryButton>
           </div>
-        </div>
+        </DashboardCard>
       )}
 
-      {/* Search YouTube & Index with Local Whisper */}
-      <div className="p-4 rounded-lg bg-[#141416] border border-[#27272A] space-y-3">
-        <form onSubmit={handleSearchYouTube} className="flex flex-col sm:flex-row gap-2">
-          <select
-            value={selectedTopicId}
-            onChange={(e) => setSelectedTopicId(e.target.value)}
-            className="px-3 py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] text-xs text-[#FAFAFA]"
-          >
-            {allTopics.map((t) => (
-              <option key={t.id} value={t.id}>Topic: {t.name}</option>
-            ))}
-          </select>
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={ytQuery}
-              onChange={(e) => setYtQuery(e.target.value)}
-              placeholder="Search YouTube lectures to index by concept..."
-              className="w-full pl-9 pr-3 py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] text-sm text-[#FAFAFA] placeholder-[#71717A] focus:outline-none focus:border-[#2563EB]"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={searchingYt}
-            className="px-4 py-2 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            {searchingYt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            Search
-          </button>
-        </form>
-
-        {ytResults.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-            {ytResults.map((yt) => (
-              <div key={yt.video_id} className="flex gap-3 p-2.5 rounded-md bg-[#0D0D0E] border border-[#27272A] items-center">
-                <img src={yt.thumbnail} alt={yt.title} className="w-24 h-14 object-cover rounded shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-medium text-[#FAFAFA] truncate">{yt.title}</div>
-                  <div className="text-[11px] text-[#71717A] tabular-nums">
-                    {yt.channel} · {formatTime(yt.duration_seconds)}
-                  </div>
-                  <button
-                    onClick={() => handleIngestLecture(yt)}
-                    disabled={ingestingUrl !== null}
-                    className="mt-1.5 px-2.5 py-1 rounded bg-[#1A1A1E] border border-[#27272A] text-[11px] text-[#FAFAFA] hover:border-[#3F3F46] inline-flex items-center gap-1"
-                  >
-                    {ingestingUrl === yt.url ? (
-                      <><Loader2 className="w-3 h-3 animate-spin" /> Indexing with Whisper...</>
-                    ) : (
-                      'Index Lecture Clips'
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Main Split: Clip Player (7 cols) + Concept Context & Spoken Check (5 cols) */}
-      {activeLecture && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-7 space-y-5">
-            {focusedClipMode && seekEnd !== null && (
-              <div className="px-4 py-2.5 rounded-md bg-[#141416] border border-[#27272A] flex items-center justify-between gap-3 text-xs tabular-nums">
-                <div>
-                  <span className="font-medium text-[#FAFAFA]">
-                    Focused Clip{activeClipName ? `: ${activeClipName}` : ''}
-                  </span>
-                  <span className="text-[#A1A1AA] ml-2">
-                    ({formatTime(seekStart)} – {formatTime(seekEnd)})
-                  </span>
-                </div>
-                <button
-                  onClick={() => setFocusedClipMode(false)}
-                  className="text-[#2563EB] hover:underline shrink-0"
-                >
-                  Show full video
-                </button>
-              </div>
-            )}
-
-            <div className="rounded-lg overflow-hidden border border-[#27272A] bg-black aspect-video">
-              <div id={playerContainerId} className="w-full h-full" />
+      {/* Search & Ingest YouTube Lectures */}
+      <DashboardCard title="Discover & Index YouTube Lectures" padding="sm">
+        <div className="space-y-4">
+          <form onSubmit={handleSearchYouTube} className="flex flex-col sm:flex-row gap-2.5">
+            <select
+              value={selectedTopicId}
+              onChange={(e) => setSelectedTopicId(e.target.value)}
+              className="px-3.5 py-2.5 rounded-xl bg-[var(--pn-bg)] border border-[var(--pn-border)] text-xs font-medium text-[var(--pn-text)]"
+            >
+              {allTopics.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Topic: {t.name}
+                </option>
+              ))}
+            </select>
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[var(--pn-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={ytQuery}
+                onChange={(e) => setYtQuery(e.target.value)}
+                placeholder="Search YouTube lectures to index by concept..."
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[var(--pn-bg)] border border-[var(--pn-border)] text-sm text-[var(--pn-text)]"
+              />
             </div>
+            <PrimaryButton type="submit" loading={searchingYt} leftIcon={<Search className="w-3.5 h-3.5" />}>
+              Search
+            </PrimaryButton>
+          </form>
 
-            {clipCompletedNotice && (
-              <div className="p-3.5 rounded-md bg-[#141416] border border-[#2563EB] flex items-center justify-between gap-3 text-xs">
-                <span className="text-[#FAFAFA] font-medium">
-                  Clip finished. Test your understanding before moving on.
-                </span>
-                <button
-                  onClick={() => onStartTest(voiceConceptId)}
-                  className="px-3 py-1.5 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-medium shrink-0"
+          {ytResults.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {ytResults.map((yt) => (
+                <div
+                  key={yt.video_id}
+                  className="flex gap-3 p-3 rounded-2xl bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] items-center"
                 >
-                  Take Quick Quiz
-                </button>
-              </div>
-            )}
-
-            <div className="p-4 rounded-lg bg-[#141416] border border-[#27272A] space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[#FAFAFA] truncate">{activeLecture.title}</h2>
-                <span className="text-[11px] text-[#71717A] tabular-nums shrink-0">
-                  {formatTime(currentTime)} / {formatTime(activeLecture.duration_seconds)}
-                </span>
-              </div>
-
-              {lectures.length > 1 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {lectures.map((lec) => (
-                    <button
-                      key={lec.id}
-                      onClick={() => selectLecture(lec)}
-                      className={`px-2.5 py-1 rounded text-xs border ${
-                        lec.id === activeLecture.id
-                          ? 'bg-[#1A1A1E] border-[#3F3F46] text-[#FAFAFA]'
-                          : 'bg-[#0D0D0E] border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA]'
-                      }`}
+                  <img
+                    src={yt.thumbnail}
+                    alt={yt.title}
+                    className="w-24 h-16 object-cover rounded-xl shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="text-xs font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9] truncate">
+                      {yt.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--pn-text-secondary)] tabular-nums">
+                      {yt.channel} · {formatTime(yt.duration_seconds)}
+                    </div>
+                    <SecondaryButton
+                      size="sm"
+                      disabled={ingestingUrl !== null}
+                      loading={ingestingUrl === yt.url}
+                      onClick={() => handleIngestLecture(yt)}
                     >
-                      {lec.title.slice(0, 34)}
+                      {ingestingUrl === yt.url ? 'Indexing...' : 'Index Lecture Clips'}
+                    </SecondaryButton>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </DashboardCard>
+
+      {!activeLecture ? (
+        <EmptyState
+          bookAccent={false}
+          icon={<Video className="w-6 h-6" />}
+          title="No lectures indexed yet"
+          description="Search YouTube above to ingest a lecture and generate concept-aligned clips."
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Video Player + Recommended Clips */}
+          <div className="lg:col-span-7 space-y-6">
+            <DashboardCard padding="md">
+              <div className="space-y-4">
+                {focusedClipMode && seekEnd !== null && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-[var(--pn-sky)] border border-[#3B82F6]/20 flex items-center justify-between gap-3 text-xs tabular-nums">
+                    <div>
+                      <span className="font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                        Focused Clip{activeClipName ? `: ${activeClipName}` : ''}
+                      </span>
+                      <span className="text-[var(--pn-text-secondary)] ml-2">
+                        ({formatTime(seekStart)} – {formatTime(seekEnd)})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFocusedClipMode(false)}
+                      className="font-semibold text-[#3B82F6] hover:underline shrink-0"
+                    >
+                      Watch full video
                     </button>
-                  ))}
-                </div>
-              )}
+                  </div>
+                )}
 
-              <div>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(100, Math.floor(activeLecture.duration_seconds || 960))}
-                  value={currentTime}
-                  onChange={(e) => setCurrentTime(Number(e.target.value))}
-                  className="w-full accent-[#2563EB]"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-[#27272A] space-y-2.5">
-                <div className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
-                  Recommended Clips for Your Gaps
+                <div className="rounded-2xl overflow-hidden border border-[var(--pn-border)] bg-black aspect-video">
+                  <div id={playerContainerId} className="w-full h-full" />
                 </div>
-                {recommendedClips.length === 0 ? (
-                  <p className="text-xs text-[#A1A1AA]">All concepts in this lecture are mastered.</p>
-                ) : (
-                  <div className="divide-y divide-[#27272A] border border-[#27272A] rounded-md bg-[#0D0D0E]">
-                    {recommendedClips.map((clip) => (
-                      <div key={clip.segment_id} className="p-3 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-[#FAFAFA] flex items-center gap-2 tabular-nums">
-                            <span>{clip.concept_name}</span>
-                            <span className="text-[11px] text-[#71717A]">
-                              {formatTime(clip.t_start)} – {formatTime(clip.t_end)}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[#A1A1AA] mt-0.5">{clip.reason}</p>
-                        </div>
-                        <button
-                          onClick={() => {
-                            setFocusedClipMode(true);
-                            jumpToClip(clip.t_start, clip.concept_id, clip.t_end, clip.concept_name);
-                          }}
-                          className="px-3 py-1.5 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center gap-1 shrink-0"
-                        >
-                          <Play className="w-3 h-3" /> Play Clip
-                        </button>
-                      </div>
+
+                {clipCompletedNotice && (
+                  <div className="p-3.5 rounded-xl bg-[var(--pn-mint)] border border-[#16A36A]/30 flex items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                      Clip finished. Check your understanding before moving on.
+                    </span>
+                    <PrimaryButton size="sm" onClick={() => onStartTest(activeConceptId)}>
+                      Quick Quiz
+                    </PrimaryButton>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-base font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9] truncate">
+                    {activeLecture.title}
+                  </h2>
+                  <span className="text-xs text-[var(--pn-text-secondary)] tabular-nums shrink-0">
+                    {formatTime(currentTime)} / {formatTime(activeLecture.duration_seconds)}
+                  </span>
+                </div>
+
+                {lectures.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {lectures.map((lec) => (
+                      <button
+                        key={lec.id}
+                        type="button"
+                        onClick={() => selectLecture(lec)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border ${
+                          lec.id === activeLecture.id
+                            ? 'bg-[var(--pn-sky)] border-[#3B82F6] text-[#1D4ED8] dark:text-[#7CAEFF]'
+                            : 'bg-[var(--pn-surface-subtle)] border-[var(--pn-border)] text-[var(--pn-text-secondary)]'
+                        }`}
+                      >
+                        {lec.title.slice(0, 38)}
+                      </button>
                     ))}
                   </div>
                 )}
               </div>
+            </DashboardCard>
+
+            {/* Recommended Clips */}
+            <div className="space-y-3">
+              <h3 className="text-base font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                Recommended Clips for Your Concept Gaps
+              </h3>
+              {recommendedClips.length === 0 ? (
+                <DashboardCard>
+                  <p className="text-xs text-[var(--pn-text-secondary)]">
+                    All concepts covered in this lecture are currently mastered.
+                  </p>
+                </DashboardCard>
+              ) : (
+                <div className="space-y-3">
+                  {recommendedClips.map((clip) => (
+                    <VideoClipCard
+                      key={clip.segment_id}
+                      thumbnailUrl={`https://img.youtube.com/vi/${activeLecture.youtube_video_id}/hqdefault.jpg`}
+                      lectureTitle={activeLecture.title}
+                      conceptName={clip.concept_name}
+                      tStart={clip.t_start}
+                      tEnd={clip.t_end}
+                      reason={clip.reason}
+                      status={clip.status}
+                      mastery={clip.mastery}
+                      onWatch={() =>
+                        jumpToClip(clip.t_start, clip.concept_id, clip.t_end, clip.concept_name)
+                      }
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Right Column: Concept Breakdown + Spoken/Typed Check */}
+          {/* Right: Active Concepts, Adaptive Intervention & Timestamped Transcript */}
           <div className="lg:col-span-5 space-y-6">
-            <div className="p-5 rounded-lg bg-[#141416] border border-[#27272A] space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-medium uppercase tracking-wider text-[#71717A] flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5" /> Concepts at {formatTime(currentTime)}
-                </h3>
-                <span className="text-xs text-[#71717A] tabular-nums">{activeLecture.segments.length} total</span>
-              </div>
-
+            <DashboardCard
+              title="Concepts in This Lecture"
+              subtitle={`Active at ${formatTime(currentTime)} · ${activeLecture.segments.length} segments`}
+            >
               <div className="space-y-3">
                 {(activeSegments.length > 0 ? activeSegments : activeLecture.segments).map((seg) => (
                   <div
                     key={seg.id}
-                    className={`p-3.5 rounded-md border space-y-2 ${
+                    className={`p-4 rounded-2xl border space-y-2.5 ${
                       activeSegments.some((a) => a.id === seg.id)
-                        ? 'bg-[#1A1A1E] border-[#3F3F46]'
-                        : 'bg-[#0D0D0E] border-[#27272A]'
+                        ? 'bg-[var(--pn-sky)] border-[#3B82F6]/40'
+                        : 'bg-[var(--pn-surface-subtle)] border-[var(--pn-border)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#FAFAFA]">{seg.concept_name}</span>
+                      <span className="text-sm font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                        {seg.concept_name}
+                      </span>
                       <button
-                        onClick={() => {
-                          setFocusedClipMode(true);
-                          jumpToClip(seg.t_start, seg.concept_id, seg.t_end, seg.concept_name);
-                        }}
-                        className="text-[11px] text-[#2563EB] hover:underline tabular-nums"
+                        type="button"
+                        onClick={() =>
+                          jumpToClip(seg.t_start, seg.concept_id, seg.t_end, seg.concept_name)
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#3B82F6] hover:underline tabular-nums"
                       >
+                        <Clock className="w-3 h-3" />
                         {formatTime(seg.t_start)} – {formatTime(seg.t_end)}
                       </button>
                     </div>
-                    <p className="text-xs text-[#A1A1AA]">{seg.summary}</p>
-                    <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                      <button
-                        onClick={() => onOpenConceptStudy(seg.concept_id)}
-                        className="px-2.5 py-1 rounded bg-[#141416] border border-[#27272A] text-[#FAFAFA] hover:border-[#3F3F46]"
-                      >
-                        Read Notes
-                      </button>
-                      <button
-                        onClick={() => onStartTest(seg.concept_id)}
-                        className="px-2.5 py-1 rounded bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
-                      >
+                    <p className="text-xs text-[var(--pn-text-secondary)] leading-relaxed">
+                      {seg.summary}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <SecondaryButton size="sm" onClick={() => onOpenConceptStudy(seg.concept_id)}>
+                        Study Guide
+                      </SecondaryButton>
+                      <PrimaryButton size="sm" onClick={() => onStartTest(seg.concept_id)}>
                         Practice Quiz
-                      </button>
-                      <button
+                      </PrimaryButton>
+                      <SecondaryButton
+                        size="sm"
                         onClick={() => triggerIntervention(seg.concept_id, seg.t_start)}
-                        className="px-2.5 py-1 rounded bg-[#141416] border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA]"
                       >
                         Check Readiness
-                      </button>
+                      </SecondaryButton>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
+            </DashboardCard>
 
             {intervention && (
-              <div className="p-4 rounded-lg bg-[#141416] border border-[#3F3F46] space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#FAFAFA] capitalize">
-                    Suggested Action: {intervention.executed_action.replace(/_/g, ' ')}
-                  </span>
-                  <span className="tabular-nums text-[#A1A1AA]">
-                    Mastery: {Math.round(intervention.mastery_probability * 100)}%
-                  </span>
-                </div>
-                <p className="text-[#A1A1AA]">{intervention.reason}</p>
-                {intervention.recommended_question && (
-                  <div className="pt-2 border-t border-[#27272A] space-y-1.5">
-                    <div className="text-[#FAFAFA] font-medium">{intervention.recommended_question.question_text}</div>
-                    <button
-                      onClick={() => onStartTest(intervention.concept_id)}
-                      className="inline-flex items-center gap-1 text-[#2563EB] hover:underline font-medium"
-                    >
-                      Answer Question <ArrowRight className="w-3 h-3" />
-                    </button>
+              <DashboardCard
+                title="Adaptive Intervention"
+                subtitle={`Executed: ${intervention.executed_action.replace(/_/g, ' ')}`}
+                tone="lavender"
+              >
+                <div className="space-y-3 text-xs">
+                  <div className="font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9] tabular-nums">
+                    Current Mastery Probability: {Math.round(intervention.mastery_probability * 100)}%
                   </div>
-                )}
-              </div>
+                  <p className="text-[var(--pn-text-secondary)] leading-relaxed">{intervention.reason}</p>
+                  {intervention.recommended_question && (
+                    <div className="p-3 rounded-xl bg-[var(--pn-surface)] border border-[var(--pn-border)] space-y-2">
+                      <div className="font-semibold text-[var(--pn-text)]">
+                        {intervention.recommended_question.question_text}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onStartTest(intervention.concept_id)}
+                        className="inline-flex items-center gap-1 font-semibold text-[#3B82F6] hover:underline"
+                      >
+                        Answer Question <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </DashboardCard>
             )}
 
-            {/* Spoken / Text Concept Check */}
-            <div className="p-5 rounded-lg bg-[#141416] border border-[#27272A] space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-medium uppercase tracking-wider text-[#71717A]">
-                  Explain in Your Own Words
-                </h3>
-                <span className="text-[11px] text-[#71717A]">Local Whisper ASR</span>
-              </div>
-
-              <select
-                value={voiceConceptId}
-                onChange={(e) => setVoiceConceptId(e.target.value)}
-                className="w-full px-3 py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] text-xs text-[#FAFAFA]"
-              >
-                {subjects.flatMap((s) =>
-                  s.topics.flatMap((t) =>
-                    t.concepts.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))
-                  )
-                )}
-              </select>
-
-              <button
-                onClick={isRecording ? stopRecording : startRecording}
-                disabled={evaluatingVoice}
-                className={`w-full py-2 px-3 rounded-md text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60 ${
-                  isRecording
-                    ? 'bg-[#DC2626] text-white'
-                    : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
-                }`}
-              >
-                {evaluatingVoice ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Transcribing with Whisper &amp; Evaluating...
-                  </>
-                ) : isRecording ? (
-                  <>
-                    <MicOff className="w-3.5 h-3.5" />
-                    Stop &amp; Submit Recording
-                  </>
-                ) : (
-                  <>
-                    <Mic className="w-3.5 h-3.5" />
-                    Record Voice Explanation
-                  </>
-                )}
-              </button>
-
-              {isRecording && (
-                <div className="p-2.5 rounded-md bg-[#1F1215] border border-[#5B2126] text-[#FCA5A5] text-xs">
-                  Listening... Speak your explanation, then click &quot;Stop &amp; Submit Recording&quot;.
-                </div>
-              )}
-
-              <form onSubmit={submitTypedExplanation} className="space-y-2">
-                <textarea
-                  rows={2}
-                  value={typedAnswer}
-                  onChange={(e) => setTypedAnswer(e.target.value)}
-                  placeholder="Or type your explanation here..."
-                  className="w-full px-3 py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] text-xs text-[#FAFAFA] placeholder-[#71717A]"
-                />
-                <button
-                  type="submit"
-                  disabled={evaluatingVoice || !typedAnswer.trim()}
-                  className="w-full py-2 rounded-md bg-[#0D0D0E] border border-[#27272A] hover:border-[#3F3F46] text-xs text-[#FAFAFA] font-medium disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-                >
-                  {evaluatingVoice ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
-                  Submit &amp; Evaluate Text
-                </button>
-              </form>
-
-              {voiceResult && (
-                <div className="p-4 rounded-md bg-[#0D0D0E] border border-[#27272A] space-y-3 text-xs tabular-nums">
-                  <div className="flex items-center justify-between border-b border-[#27272A] pb-2">
-                    <span className="font-semibold text-[#FAFAFA]">Evaluation &amp; Suggestions (+20 XP)</span>
-                    <span className="text-[11px] text-[#71717A]">
-                      Speech Conf: {Math.round(voiceResult.asr_confidence * 100)}%
-                    </span>
-                  </div>
-
-                  {voiceResult.transcript && (
-                    <div className="text-[#A1A1AA]">
-                      <span className="text-[#71717A]">Your answer: </span>
-                      &ldquo;{voiceResult.transcript}&rdquo;
-                    </div>
-                  )}
-
-                  {voiceResult.abstained && (
-                    <div className="p-2.5 rounded bg-[#1F1215] border border-[#5B2126] text-[#FCA5A5]">
-                      Speech confidence was too low for a fair grade. Your mastery was not penalized and this was flagged for teacher review.
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="p-2.5 rounded bg-[#141416] border border-[#27272A]">
-                      <div className="text-[11px] text-[#71717A]">Subject Mastery</div>
-                      <div className="text-lg font-semibold text-[#FAFAFA]">
-                        {Math.round(voiceResult.academic_score * 100)}%
-                      </div>
-                    </div>
-                    <div className="p-2.5 rounded bg-[#141416] border border-[#27272A]">
-                      <div className="text-[11px] text-[#71717A]">Communication Clarity</div>
-                      <div className="text-lg font-semibold text-[#FAFAFA]">
-                        {Math.round(voiceResult.communication_score * 100)}%
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-[#FAFAFA]">{voiceResult.semantic_feedback}</p>
-
-                  {Object.keys(voiceResult.grammar_metrics || {}).length > 0 && (
-                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                      {Object.entries(voiceResult.grammar_metrics).map(([k, v]) => (
-                        <div key={k} className="px-2 py-1 rounded bg-[#141416] border border-[#27272A] flex justify-between">
-                          <span className="capitalize text-[#71717A]">{k}</span>
-                          <span className="text-[#FAFAFA] font-medium">{Math.round(v * 100)}%</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {voiceResult.grammar_errors && voiceResult.grammar_errors.length > 0 && (
-                    <div className="space-y-1 pt-1 border-t border-[#27272A]">
-                      <div className="text-[11px] font-medium text-[#A1A1AA]">Communication Suggestions:</div>
-                      {voiceResult.grammar_errors.map((err, i) => (
-                        <div key={i} className="text-[11px] text-[#A1A1AA]">
-                          • {err.detail} — <span className="text-[#FAFAFA]">{err.suggestion}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2 pt-2 border-t border-[#27272A]">
+            {activeLecture.transcript && activeLecture.transcript.length > 0 && (
+              <DashboardCard title="Timestamped Transcript" subtitle="Click any timestamp to jump to that segment">
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1 text-xs">
+                  {activeLecture.transcript.map((seg, idx) => (
                     <button
-                      onClick={() => onOpenConceptStudy(voiceResult.concept_id)}
-                      className="px-2.5 py-1 rounded bg-[#141416] border border-[#27272A] text-[#FAFAFA] hover:border-[#3F3F46]"
+                      key={idx}
+                      type="button"
+                      onClick={() => jumpToClip(seg.start, activeConceptId, seg.end)}
+                      className="w-full text-left p-2.5 rounded-xl bg-[var(--pn-surface-subtle)] hover:bg-[var(--pn-sky)]/50 border border-[var(--pn-border)] flex items-start gap-2.5"
                     >
-                      Read Study Notes
+                      <span className="font-mono font-semibold text-[#3B82F6] tabular-nums shrink-0">
+                        {formatTime(seg.start)}
+                      </span>
+                      <span className="text-[var(--pn-text)] leading-relaxed">{seg.text}</span>
                     </button>
-                    <button
-                      onClick={() => onStartTest(voiceResult.concept_id)}
-                      className="px-2.5 py-1 rounded bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
-                    >
-                      Practice Quiz
-                    </button>
-                  </div>
+                  ))}
                 </div>
-              )}
-            </div>
+              </DashboardCard>
+            )}
           </div>
         </div>
       )}

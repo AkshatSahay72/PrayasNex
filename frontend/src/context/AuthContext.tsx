@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 
 export interface AuthUser {
@@ -8,6 +8,8 @@ export interface AuthUser {
   role: string;
   xp?: number;
   level?: number;
+  streak_days?: number;
+  mistakes_learned_from?: number;
   assigned_teacher_id?: string | null;
 }
 
@@ -19,6 +21,7 @@ interface AuthContextValue {
   register: (name: string, email: string, password: string, role?: string) => Promise<void>;
   loginDemo: () => Promise<void>;
   loginDemoTeacher: () => Promise<void>;
+  refreshUser: () => Promise<void>;
   logout: () => void;
 }
 
@@ -78,6 +81,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     persistSession(data);
   };
 
+  const refreshUser = useCallback(async () => {
+    if (!token) return;
+    try {
+      const me = await apiClient.getMe(token);
+      setUser(me);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ token, student: me }));
+    } catch {
+      // keep current state on transient failure
+    }
+  }, [token]);
+
   const logout = () => {
     setUser(null);
     setToken(null);
@@ -85,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, loginDemo, loginDemoTeacher, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, loginDemo, loginDemoTeacher, refreshUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

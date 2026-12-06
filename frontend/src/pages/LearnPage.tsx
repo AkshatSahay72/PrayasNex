@@ -1,20 +1,25 @@
-﻿import React, { useEffect, useState, useCallback } from 'react';
-import { apiClient } from '../api/client';
-import { useAuth } from '../context/AuthContext';
-import type { SubjectDetail, SecureQuestion, DiagnosticResult } from '../types';
-import { StatusBadge } from '../components/StatusBadge';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   AlertCircle,
   BookOpen,
-  CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  GitBranch,
   Loader2,
   Plus,
-  Search,
   Sparkles,
   Zap,
-  X
 } from 'lucide-react';
+import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import type { SubjectDetail, SecureQuestion, DiagnosticResult } from '../types';
+import { DashboardCard } from '../components/ui/Cards';
+import { MasteryBadge } from '../components/ui/MasteryBadge';
+import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
+import { SearchBar } from '../components/ui/SearchBar';
+import { Modal } from '../components/ui/Modal';
+import { EmptyState, LoadingSkeleton } from '../components/ui/EmptyState';
 
 interface LearnPageProps {
   onSelectConcept: (conceptId: string) => void;
@@ -25,33 +30,33 @@ type ModalType = 'subject' | 'topic' | 'concept' | 'question' | 'ai_curriculum' 
 
 export const LearnPage: React.FC<LearnPageProps> = ({
   onSelectConcept,
-  onStartTest
+  onStartTest,
 }) => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const { showToast } = useToast();
   const studentId = user?.id || 'demo-student-1';
+
   const [subjects, setSubjects] = useState<SubjectDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
 
   // Modal states
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // Target IDs for nested creations
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('');
   const [selectedConceptId, setSelectedConceptId] = useState<string>('');
 
-  // Form Fields - Manual
+  // Form fields
   const [subjectName, setSubjectName] = useState('');
   const [subjectDescription, setSubjectDescription] = useState('');
-
   const [topicName, setTopicName] = useState('');
   const [topicDescription, setTopicDescription] = useState('');
-
   const [conceptName, setConceptName] = useState('');
   const [conceptDescription, setConceptDescription] = useState('');
   const [conceptPrereqId, setConceptPrereqId] = useState('');
@@ -66,14 +71,13 @@ export const LearnPage: React.FC<LearnPageProps> = ({
   const [qExplanation, setQExplanation] = useState('');
   const [qDifficulty, setQDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
 
-  // Form Fields - AI Generation
   const [aiSubjectName, setAiSubjectName] = useState('');
   const [aiSubjectDesc, setAiSubjectDesc] = useState('');
   const [aiTopicCount, setAiTopicCount] = useState<number>(3);
   const [aiConceptCount, setAiConceptCount] = useState<number>(2);
   const [aiConceptHint, setAiConceptHint] = useState('');
 
-  // Diagnostic Test States
+  // Diagnostic modal states
   const [activeDiagnosticSubject, setActiveDiagnosticSubject] = useState<{ id: string; name: string } | null>(null);
   const [diagnosticQuestions, setDiagnosticQuestions] = useState<SecureQuestion[]>([]);
   const [diagnosticAnswers, setDiagnosticAnswers] = useState<Record<string, string>>({});
@@ -89,38 +93,19 @@ export const LearnPage: React.FC<LearnPageProps> = ({
       setError(null);
       const data = await apiClient.getSubjects(studentId);
       setSubjects(data);
+      const exp: Record<string, boolean> = {};
+      data.forEach((s) => s.topics.forEach((t) => { exp[t.id] = true; }));
+      setExpandedTopics((prev) => ({ ...exp, ...prev }));
     } catch (err: any) {
-      setError(err.message || 'Failed to load curriculum');
+      setError(err?.message || 'Failed to load curriculum');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [studentId]);
 
   useEffect(() => {
-    let isMounted = true;
-    const load = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const data = await apiClient.getSubjects(studentId);
-        if (isMounted) {
-          setSubjects(data);
-        }
-      } catch (err: any) {
-        if (isMounted) {
-          setError(err.message || 'Failed to load curriculum');
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-    load();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    fetchSubjects();
+  }, [fetchSubjects]);
 
   const resetForms = useCallback(() => {
     setActiveModal(null);
@@ -146,34 +131,6 @@ export const LearnPage: React.FC<LearnPageProps> = ({
     setAiConceptHint('');
   }, []);
 
-  // Keyboard Escape listener to dismiss any open modal
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (activeDiagnosticSubject) {
-          setActiveDiagnosticSubject(null);
-        } else if (activeModal) {
-          resetForms();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeDiagnosticSubject, activeModal, resetForms]);
-
-  // Lock body scroll when modal or diagnostic is open
-  useEffect(() => {
-    if (activeModal || activeDiagnosticSubject) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [activeModal, activeDiagnosticSubject]);
-
-  // Collect all concepts across all subjects/topics for prerequisite selection
   const allConcepts: { id: string; name: string }[] = [];
   subjects.forEach((s) => {
     s.topics.forEach((t) => {
@@ -183,7 +140,48 @@ export const LearnPage: React.FC<LearnPageProps> = ({
     });
   });
 
-  // 1. Manual Create Subject
+  const startDiagnosticTest = async (subjectId: string, subjName: string) => {
+    try {
+      setDiagnosticLoading(true);
+      setDiagnosticResult(null);
+      setDiagnosticError(null);
+      setActiveDiagnosticSubject({ id: subjectId, name: subjName });
+      setDiagnosticAnswers({});
+      setDiagnosticCurrentIndex(0);
+      const qs = await apiClient.getDiagnosticQuestions(subjectId);
+      setDiagnosticQuestions(qs);
+    } catch (err: any) {
+      setDiagnosticError(err?.message || 'Failed to load diagnostic questions.');
+    } finally {
+      setDiagnosticLoading(false);
+    }
+  };
+
+  const handleSubmitDiagnostic = async () => {
+    if (!activeDiagnosticSubject) return;
+    try {
+      setDiagnosticSubmitting(true);
+      setDiagnosticError(null);
+      const answersPayload = diagnosticQuestions.map((q) => ({
+        question_id: q.id,
+        concept_id: q.concept_id,
+        selected_option: diagnosticAnswers[q.id] || 'A',
+      }));
+      const res = await apiClient.submitDiagnostic({
+        student_id: studentId,
+        subject_id: activeDiagnosticSubject.id,
+        answers: answersPayload,
+      });
+      setDiagnosticResult(res);
+      await fetchSubjects();
+      await refreshUser();
+    } catch (err: any) {
+      setDiagnosticError(err?.message || 'Failed to submit diagnostic assessment');
+    } finally {
+      setDiagnosticSubmitting(false);
+    }
+  };
+
   const handleCreateSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subjectName.trim()) return;
@@ -194,17 +192,16 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         name: subjectName.trim(),
         description: subjectDescription.trim() || undefined,
       });
-      setActionSuccess(`Subject "${subjectName.trim()}" created successfully.`);
+      showToast(`Subject "${subjectName.trim()}" created`, { variant: 'success' });
       resetForms();
       await fetchSubjects();
     } catch (err: any) {
-      setModalError(err.message || 'Failed to create subject');
+      setModalError(err?.message || 'Failed to create subject');
     } finally {
       setModalSubmitting(false);
     }
   };
 
-  // 2. AI Generate Entire Subject Curriculum (Groq)
   const handleAIGenerateCurriculum = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiSubjectName.trim()) return;
@@ -217,19 +214,17 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         num_topics: Number(aiTopicCount) || 3,
         concepts_per_topic: Number(aiConceptCount) || 2,
       });
-      setActionSuccess(`Generated full curriculum for "${generated.name}" with study guides and MCQs.`);
+      showToast(`Curriculum "${generated.name}" generated`, { variant: 'success' });
       resetForms();
       await fetchSubjects();
-      // Prompt user to take baseline diagnostic test on newly generated subject
       startDiagnosticTest(generated.id, generated.name);
     } catch (err: any) {
-      setModalError(err.message || 'Failed to generate curriculum with AI');
+      setModalError(err?.message || 'Failed to generate curriculum');
     } finally {
       setModalSubmitting(false);
     }
   };
 
-  // 3. AI Generate Single Concept
   const handleAIGenerateConcept = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTopicId || !aiConceptHint.trim()) return;
@@ -239,17 +234,16 @@ export const LearnPage: React.FC<LearnPageProps> = ({
       const concept = await apiClient.generateConceptWithAI(selectedTopicId, {
         concept_hint: aiConceptHint.trim(),
       });
-      setActionSuccess(`Concept "${concept.name}" generated with note and questions.`);
+      showToast(`Concept "${concept.name}" generated`, { variant: 'success' });
       resetForms();
       await fetchSubjects();
     } catch (err: any) {
-      setModalError(err.message || 'Failed to generate concept with AI');
+      setModalError(err?.message || 'Failed to generate concept');
     } finally {
       setModalSubmitting(false);
     }
   };
 
-  // 4. Manual Create Topic
   const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSubjectId || !topicName.trim()) return;
@@ -260,17 +254,16 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         name: topicName.trim(),
         description: topicDescription.trim() || undefined,
       });
-      setActionSuccess(`Topic "${topicName.trim()}" added.`);
+      showToast(`Topic "${topicName.trim()}" created`, { variant: 'success' });
       resetForms();
       await fetchSubjects();
     } catch (err: any) {
-      setModalError(err.message || 'Failed to create topic');
+      setModalError(err?.message || 'Failed to create topic');
     } finally {
       setModalSubmitting(false);
     }
   };
 
-  // 5. Manual Create Concept
   const handleCreateConcept = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTopicId || !conceptName.trim()) return;
@@ -283,22 +276,21 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         prerequisite_concept_id: conceptPrereqId || undefined,
         initial_note_markdown: conceptNote.trim() || undefined,
       });
-      setActionSuccess(`Concept "${conceptName.trim()}" created.`);
+      showToast(`Concept "${conceptName.trim()}" created`, { variant: 'success' });
       resetForms();
       await fetchSubjects();
     } catch (err: any) {
-      setModalError(err.message || 'Failed to create concept');
+      setModalError(err?.message || 'Failed to create concept');
     } finally {
       setModalSubmitting(false);
     }
   };
 
-  // 6. Manual Create Question
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConceptId || !qText.trim() || !qExplanation.trim()) return;
     if (!qOptionA.trim() || !qOptionB.trim() || !qOptionC.trim() || !qOptionD.trim()) {
-      setModalError('Please provide text for all 4 options (A, B, C, D).');
+      setModalError('Please fill in all four options (A, B, C, D).');
       return;
     }
     try {
@@ -317,87 +309,38 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         explanation: qExplanation.trim(),
         difficulty: qDifficulty,
       });
-      setActionSuccess('Question validated and added to concept pool.');
+      showToast('Validated MCQ added to concept pool', { variant: 'success' });
       resetForms();
       await fetchSubjects();
     } catch (err: any) {
-      setModalError(err.message || 'Failed to create question');
+      setModalError(err?.message || 'Failed to create question');
     } finally {
       setModalSubmitting(false);
     }
   };
 
-  // --- Diagnostic Assessment Flow ---
-  const startDiagnosticTest = async (subjectId: string, subjectName: string) => {
-    try {
-      setDiagnosticLoading(true);
-      setDiagnosticResult(null);
-      setDiagnosticError(null);
-      setActiveDiagnosticSubject({ id: subjectId, name: subjectName });
-      setDiagnosticAnswers({});
-      setDiagnosticCurrentIndex(0);
-
-      const qs = await apiClient.getDiagnosticQuestions(subjectId);
-      setDiagnosticQuestions(qs);
-    } catch (err: any) {
-      setDiagnosticError(err.message || 'Failed to load diagnostic assessment for this subject.');
-    } finally {
-      setDiagnosticLoading(false);
-    }
-  };
-
-  const handleSelectDiagnosticOption = (questionId: string, optionId: string) => {
-    setDiagnosticAnswers((prev) => ({ ...prev, [questionId]: optionId }));
-  };
-
-  const handleSubmitDiagnostic = async () => {
-    if (!activeDiagnosticSubject) return;
-    try {
-      setDiagnosticSubmitting(true);
-      setDiagnosticError(null);
-      const answersPayload = diagnosticQuestions.map((q) => ({
-        question_id: q.id,
-        concept_id: q.concept_id,
-        selected_option: diagnosticAnswers[q.id] || 'A',
-      }));
-
-      const res = await apiClient.submitDiagnostic({
-        student_id: studentId,
-        subject_id: activeDiagnosticSubject.id,
-        answers: answersPayload,
-      });
-
-      setDiagnosticResult(res);
-      await fetchSubjects();
-    } catch (err: any) {
-      setDiagnosticError(err.message || 'Failed to submit diagnostic assessment');
-    } finally {
-      setDiagnosticSubmitting(false);
-    }
-  };
-
-  // Filter subjects / topics / concepts by searchQuery
   const filteredSubjects = subjects
     .map((s) => {
-      const q = searchQuery.toLowerCase();
-      if (!q) return s;
-      const subjectMatches = s.name.toLowerCase().includes(q) || (s.description && s.description.toLowerCase().includes(q));
-      if (subjectMatches) return s;
-
+      const q = searchQuery.trim().toLowerCase();
       const filteredTopics = s.topics
         .map((t) => {
-          const topicMatches = t.name.toLowerCase().includes(q);
-          const filteredConcepts = t.concepts.filter((c) =>
-            c.name.toLowerCase().includes(q) || (c.description && c.description.toLowerCase().includes(q))
-          );
-          if (topicMatches || filteredConcepts.length > 0) {
-            return { ...t, concepts: filteredConcepts.length > 0 ? filteredConcepts : t.concepts };
+          const topicMatches = !q || t.name.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
+          const filteredConcepts = t.concepts.filter((c) => {
+            const matchesSearch =
+              topicMatches ||
+              c.name.toLowerCase().includes(q) ||
+              (c.description && c.description.toLowerCase().includes(q));
+            const matchesStatus = statusFilter === 'all' || c.student_status === statusFilter;
+            return matchesSearch && matchesStatus;
+          });
+          if (filteredConcepts.length > 0 || (topicMatches && statusFilter === 'all')) {
+            return { ...t, concepts: filteredConcepts };
           }
           return null;
         })
         .filter((t): t is typeof s.topics[0] => t !== null);
 
-      if (filteredTopics.length > 0) {
+      if (filteredTopics.length > 0 || (!q && statusFilter === 'all')) {
         return { ...s, topics: filteredTopics };
       }
       return null;
@@ -405,1225 +348,607 @@ export const LearnPage: React.FC<LearnPageProps> = ({
     .filter((s): s is SubjectDetail => s !== null);
 
   if (loading) {
-    return (
-      <div className="p-6 md:p-10 max-w-4xl space-y-6 animate-pulse">
-        <div className="flex items-center justify-between">
-          <div className="h-8 w-64 bg-[#182030] rounded" />
-          <div className="h-8 w-44 bg-[#182030] rounded" />
-        </div>
-        <div className="h-28 bg-[#141416] rounded-lg border border-[#27272A]" />
-        <div className="h-44 bg-[#141416] rounded-lg border border-[#27272A]" />
-      </div>
-    );
+    return <LoadingSkeleton cards={2} rows={4} />;
   }
 
   if (error) {
     return (
-      <div className="p-6 md:p-10 max-w-2xl space-y-4">
-        <div className="p-4 rounded-lg bg-rose-950/40 border border-rose-800/80 text-rose-200 space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-sm text-rose-300">
-            <AlertCircle className="w-4 h-4" />
-            <span>Error loading curriculum modules</span>
-          </div>
-          <p className="text-xs text-rose-300/80">{error}</p>
-        </div>
-        <button
-          onClick={fetchSubjects}
-          className="px-4 py-2 text-xs font-medium bg-[#1e2533] hover:bg-[#283142] text-white rounded-md transition-colors"
-        >
-          Retry Connection
-        </button>
-      </div>
+      <EmptyState
+        title="Unable to load curriculum"
+        description={error}
+        action={<PrimaryButton onClick={fetchSubjects}>Retry</PrimaryButton>}
+      />
     );
   }
 
+  const inputClass =
+    'w-full px-3.5 py-2.5 rounded-xl bg-[var(--pn-bg)] border border-[var(--pn-border)] text-sm text-[var(--pn-text)] placeholder:text-[var(--pn-text-secondary)] focus:outline-none focus:border-[#3B82F6]';
+
   return (
-    <div className="p-4 sm:p-6 md:p-10 max-w-4xl space-y-8">
-      {/* Header with Title & Action Buttons */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Curriculum & Knowledge Graph</h1>
-          <p className="text-xs text-[#7f8ba0] mt-1">
-            Structured knowledge graph with prerequisite dependencies and diagnostic baseline assessment.
+    <div className="space-y-7">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#3B82F6] dark:text-[#7CAEFF]">
+            Structured Curriculum
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold font-heading text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+            My Learning
+          </h1>
+          <p className="text-sm text-[var(--pn-text-secondary)] max-w-2xl">
+            Navigate subjects, topics, and prerequisite-linked concepts. Take a Baseline Diagnostic anytime to map your starting mastery.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
+        <div className="flex flex-wrap items-center gap-2.5">
+          <PrimaryButton
+            size="sm"
+            leftIcon={<Sparkles className="w-3.5 h-3.5" />}
             onClick={() => {
               resetForms();
               setActiveModal('ai_curriculum');
             }}
-            className="px-3.5 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md flex items-center gap-1.5 shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Generate Subject</span>
-          </button>
-
-          <button
+            Generate Subject with AI
+          </PrimaryButton>
+          <SecondaryButton
+            size="sm"
+            leftIcon={<Plus className="w-3.5 h-3.5" />}
             onClick={() => {
               resetForms();
               setActiveModal('subject');
             }}
-            className="px-3 py-2 text-xs font-medium bg-[#141416] hover:bg-[#1A1A1E] text-[#FAFAFA] border border-[#27272A] rounded-md shrink-0 flex items-center gap-1"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Subject</span>
-          </button>
+            Add Subject
+          </SecondaryButton>
         </div>
+      </header>
+
+      {/* Search & Filter Bar */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+        <SearchBar
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search subjects, topics, or concepts..."
+          className="flex-1"
+        />
+        <select
+          aria-label="Filter concepts by mastery status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3.5 py-2.5 rounded-xl bg-[var(--pn-surface)] border border-[var(--pn-border)] text-sm text-[var(--pn-text)] shadow-[var(--pn-shadow-sm)]"
+        >
+          <option value="all">All Mastery States</option>
+          <option value="not_started">Not Attempted</option>
+          <option value="weak">Needs Attention</option>
+          <option value="needs_practice">Developing</option>
+          <option value="strong">Mastered</option>
+        </select>
       </div>
 
-      {/* Action Notification Banner */}
-      {actionSuccess && (
-        <div className="p-3 bg-emerald-950/40 border border-emerald-800/60 rounded-md flex items-center justify-between text-xs text-emerald-300">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{actionSuccess}</span>
-          </div>
-          <button
-            onClick={() => setActionSuccess(null)}
-            className="text-emerald-400 hover:text-white font-bold ml-4 p-1"
-            aria-label="Dismiss message"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Search Bar */}
-      {subjects.length > 0 && (
-        <div className="relative">
-          <Search className="w-4 h-4 text-[#556379] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search subjects, topics, or concepts..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs bg-[#141416] border border-[#202738] rounded-lg text-white placeholder-[#556379] focus:outline-none focus:border-blue-500 transition-colors"
-          />
-        </div>
-      )}
-
-      {/* Subjects List */}
+      {/* Subject -> Topic -> Concept Hierarchy */}
       {filteredSubjects.length === 0 ? (
-        <div className="p-8 border border-dashed border-[#242c3d] rounded-lg text-center space-y-4 bg-[#11151e]">
-          <p className="text-sm text-[#8c98ad]">
-            {searchQuery
-              ? `No curriculum elements found matching "${searchQuery}".`
-              : 'No subjects configured in the curriculum yet.'}
-          </p>
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <button
+        <EmptyState
+          title="No curriculum items found"
+          description={
+            searchQuery || statusFilter !== 'all'
+              ? 'Try clearing your search or status filter.'
+              : 'Create your first subject manually or generate one with AI.'
+          }
+          action={
+            <PrimaryButton
               onClick={() => {
                 resetForms();
                 setActiveModal('ai_curriculum');
               }}
-              className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md flex items-center gap-1.5"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Generate Subject with Groq AI</span>
-            </button>
-            <button
-              onClick={() => {
-                resetForms();
-                setActiveModal('subject');
-              }}
-              className="px-3.5 py-2 text-xs font-medium bg-[#191f2c] text-[#8c98ad] hover:text-white border border-[#263145] rounded-md"
-            >
-              + Create Manually
-            </button>
-          </div>
-        </div>
+              Generate Subject with AI
+            </PrimaryButton>
+          }
+        />
       ) : (
-        filteredSubjects.map((subject) => (
-          <div key={subject.id} className="space-y-6 bg-[#0f131a] p-4 sm:p-6 rounded-lg border border-[#1b212d]">
-            {/* Subject Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#27272A] gap-3">
-              <div>
-                <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                  <span>{subject.name}</span>
-                </h2>
-                {subject.description && (
-                  <p className="text-xs text-[#738096] mt-0.5">{subject.description}</p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                <button
-                  onClick={() => startDiagnosticTest(subject.id, subject.name)}
-                  className="px-3 py-1.5 text-xs font-medium bg-[#141416] hover:bg-[#1A1A1E] text-[#FAFAFA] border border-[#27272A] rounded-md flex items-center gap-1.5"
-                  title="Take baseline test to evaluate prior knowledge across all concepts"
-                >
-                  <Zap className="w-3.5 h-3.5 text-[#2563EB]" />
-                  <span>Baseline Diagnostic</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetForms();
-                    setSelectedSubjectId(subject.id);
-                    setActiveModal('topic');
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-medium bg-[#1a202c] hover:bg-[#232c3d] text-[#a4b1c7] border border-[#263145] rounded-md transition-colors flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Topic</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Topics */}
-            {subject.topics.length === 0 ? (
-              <div className="py-4 text-center text-xs text-[#5f6c82] italic">
-                No topics in this subject yet. Click "+ Topic" above.
-              </div>
-            ) : (
-              subject.topics.map((topic) => (
-                <div key={topic.id} className="space-y-3 pl-1 sm:pl-3">
-                  {/* Topic Title with AI and Manual Add Concept buttons */}
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider">
-                      Topic: {topic.name}
-                    </h3>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          resetForms();
-                          setSelectedTopicId(topic.id);
-                          setActiveModal('ai_concept');
-                        }}
-                        className="px-2.5 py-1 text-[11px] font-medium bg-[#141416] hover:bg-[#1A1A1E] text-[#FAFAFA] border border-[#27272A] rounded flex items-center gap-1"
-                      >
-                        <Sparkles className="w-3 h-3 text-[#2563EB]" />
-                        <span>Generate Concept</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          resetForms();
-                          setSelectedTopicId(topic.id);
-                          setConceptNote(`# ${topic.name}: New Concept\n\n## Overview\nCore pedagogical notes.\n\n## Key Mechanics\nFoundational rules and properties.\n\n## Practice\nTake assessment to confirm mastery.`);
-                          setActiveModal('concept');
-                        }}
-                        className="px-2 py-1 text-[11px] font-medium bg-[#141416] hover:bg-[#1f2636] text-[#8695ad] border border-[#222938] rounded transition-colors flex items-center gap-1"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Concept</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Concepts Container */}
-                  <div className="border border-[#202738] rounded-lg overflow-hidden bg-[#141416] divide-y divide-[#1e2432]">
-                    {topic.concepts.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-[#525d70]">
-                        No concepts created under this topic yet.
-                      </div>
-                    ) : (
-                      topic.concepts.map((concept, index) => (
-                        <div
-                          key={concept.id}
-                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#151a25] transition-colors"
-                        >
-                          <div className="space-y-1 max-w-lg">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs text-[#525d70] font-mono">
-                                0{index + 1}.
-                              </span>
-                              <button
-                                onClick={() => onSelectConcept(concept.id)}
-                                className="text-sm font-semibold text-white hover:text-blue-400 transition-colors text-left"
-                              >
-                                {concept.name}
-                              </button>
-                              <StatusBadge status={concept.student_status} />
-                              {concept.questions_count !== undefined && (
-                                <span className="text-[10px] text-[#556379] bg-[#161c28] px-1.5 py-0.5 rounded border border-[#202738]">
-                                  {concept.questions_count} MCQs
-                                </span>
-                              )}
-                            </div>
-
-                            {concept.description && (
-                              <p className="text-xs text-[#7e8ba0] line-clamp-1">
-                                {concept.description}
-                              </p>
-                            )}
-
-                            {concept.prerequisite_concept_name && (
-                              <div className="text-[11px] text-[#9c844f] flex items-center gap-1">
-                                <span>Prerequisite:</span>
-                                <span className="font-semibold text-[#cfa868]">
-                                  {concept.prerequisite_concept_name}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                            <button
-                              onClick={() => {
-                                resetForms();
-                                setSelectedConceptId(concept.id);
-                                setActiveModal('question');
-                              }}
-                              className="px-2.5 py-1.5 text-xs font-medium bg-[#141924] hover:bg-[#1f2738] text-[#8695ad] border border-[#222b3d] rounded-md transition-colors"
-                              title="Add custom validated question"
-                            >
-                              + MCQ
-                            </button>
-                            <button
-                              onClick={() => onSelectConcept(concept.id)}
-                              className="px-3 py-1.5 text-xs font-medium bg-[#191f2c] hover:bg-[#27272A] text-[#9ba7ba] border border-[#283142] rounded-md transition-colors flex items-center gap-1"
-                            >
-                              <BookOpen className="w-3.5 h-3.5" />
-                              <span>Study</span>
-                            </button>
-                            <button
-                              onClick={() => onStartTest(concept.id)}
-                              className="px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors flex items-center gap-1 shadow-xs"
-                            >
-                              <Zap className="w-3.5 h-3.5" />
-                              <span>Test</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))
+        <div className="space-y-6">
+          {filteredSubjects.map((subject) => (
+            <DashboardCard key={subject.id} padding="lg">
+              <div className="space-y-6">
+                {/* Subject Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--pn-border)]">
+                  <div>
+                    <h2 className="text-xl font-bold font-heading text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                      {subject.name}
+                    </h2>
+                    {subject.description && (
+                      <p className="text-xs text-[var(--pn-text-secondary)] mt-1 max-w-2xl">
+                        {subject.description}
+                      </p>
                     )}
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <PrimaryButton
+                      size="sm"
+                      leftIcon={<Zap className="w-3.5 h-3.5" />}
+                      onClick={() => startDiagnosticTest(subject.id, subject.name)}
+                    >
+                      Baseline Diagnostic
+                    </PrimaryButton>
+                    <SecondaryButton
+                      size="sm"
+                      leftIcon={<Plus className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        resetForms();
+                        setSelectedSubjectId(subject.id);
+                        setActiveModal('topic');
+                      }}
+                    >
+                      Add Topic
+                    </SecondaryButton>
+                  </div>
                 </div>
-              ))
-            )}
-          </div>
-        ))
+
+                {/* Topics */}
+                {subject.topics.length === 0 ? (
+                  <p className="text-xs text-[var(--pn-text-secondary)] text-center py-4">
+                    No topics in this subject yet. Click &ldquo;Add Topic&rdquo; above.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {subject.topics.map((topic) => {
+                      const isExpanded = expandedTopics[topic.id] ?? true;
+                      return (
+                        <div
+                          key={topic.id}
+                          className="rounded-2xl border border-[var(--pn-border)] bg-[var(--pn-surface-subtle)]/50 overflow-hidden"
+                        >
+                          <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-[var(--pn-surface-subtle)]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedTopics((p) => ({ ...p, [topic.id]: !isExpanded }))
+                              }
+                              className="flex items-center gap-2 text-left"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown className="w-4 h-4 text-[var(--pn-text-secondary)]" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 text-[var(--pn-text-secondary)]" />
+                              )}
+                              <div>
+                                <div className="text-sm font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                                  {topic.name}
+                                </div>
+                                {topic.description && (
+                                  <div className="text-[11px] text-[var(--pn-text-secondary)]">
+                                    {topic.description}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+
+                            <div className="flex items-center gap-2">
+                              <SecondaryButton
+                                size="sm"
+                                leftIcon={<Sparkles className="w-3 h-3 text-[#3B82F6]" />}
+                                onClick={() => {
+                                  resetForms();
+                                  setSelectedTopicId(topic.id);
+                                  setActiveModal('ai_concept');
+                                }}
+                              >
+                                AI Concept
+                              </SecondaryButton>
+                              <SecondaryButton
+                                size="sm"
+                                leftIcon={<Plus className="w-3 h-3" />}
+                                onClick={() => {
+                                  resetForms();
+                                  setSelectedTopicId(topic.id);
+                                  setConceptNote(`# ${topic.name}: New Concept\n\n## Overview\nCore learning guide.`);
+                                  setActiveModal('concept');
+                                }}
+                              >
+                                Add Concept
+                              </SecondaryButton>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="divide-y divide-[var(--pn-border)] bg-[var(--pn-surface)]">
+                              {topic.concepts.length === 0 ? (
+                                <div className="p-4 text-xs text-[var(--pn-text-secondary)] text-center">
+                                  No concepts match the current filter.
+                                </div>
+                              ) : (
+                                topic.concepts.map((concept, idx) => {
+                                  const nextAction =
+                                    concept.student_status === 'strong'
+                                      ? 'Advance or refresh'
+                                      : concept.student_status === 'weak'
+                                      ? 'Review guide & practice'
+                                      : concept.student_status === 'needs_practice'
+                                      ? 'Practice to reach 80%'
+                                      : 'Start with study guide';
+
+                                  return (
+                                    <div
+                                      key={concept.id}
+                                      className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--pn-surface-subtle)]/40"
+                                    >
+                                      <div className="space-y-1.5 min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <span className="text-xs font-mono font-bold text-[var(--pn-text-secondary)]">
+                                            0{idx + 1}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => onSelectConcept(concept.id)}
+                                            className="text-sm sm:text-base font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9] hover:text-[#3B82F6] text-left"
+                                          >
+                                            {concept.name}
+                                          </button>
+                                          <MasteryBadge
+                                            status={concept.student_status}
+                                            mastery={concept.student_mastery}
+                                          />
+                                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] text-[var(--pn-text-secondary)] tabular-nums">
+                                            {concept.questions_count} MCQs
+                                          </span>
+                                        </div>
+
+                                        {concept.description && (
+                                          <p className="text-xs text-[var(--pn-text-secondary)] max-w-2xl">
+                                            {concept.description}
+                                          </p>
+                                        )}
+
+                                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pn-text-secondary)]">
+                                          {concept.prerequisite_concept_name && (
+                                            <span className="inline-flex items-center gap-1 text-[#B45309] dark:text-[#FBBF24] font-medium">
+                                              <GitBranch className="w-3 h-3" />
+                                              Prerequisite: {concept.prerequisite_concept_name}
+                                            </span>
+                                          )}
+                                          <span className="text-[#3B82F6] dark:text-[#7CAEFF] font-medium">
+                                            Suggested: {nextAction}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                        <SecondaryButton
+                                          size="sm"
+                                          onClick={() => {
+                                            resetForms();
+                                            setSelectedConceptId(concept.id);
+                                            setActiveModal('question');
+                                          }}
+                                        >
+                                          + MCQ
+                                        </SecondaryButton>
+                                        <SecondaryButton
+                                          size="sm"
+                                          leftIcon={<BookOpen className="w-3.5 h-3.5" />}
+                                          onClick={() => onSelectConcept(concept.id)}
+                                        >
+                                          Study
+                                        </SecondaryButton>
+                                        <PrimaryButton
+                                          size="sm"
+                                          leftIcon={<Zap className="w-3.5 h-3.5" />}
+                                          onClick={() => onStartTest(concept.id)}
+                                        >
+                                          Practice
+                                        </PrimaryButton>
+                                      </div>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </DashboardCard>
+          ))}
+        </div>
       )}
 
-      {/* --- DIAGNOSTIC ASSESSMENT MODAL / FULL VIEW --- */}
-      {activeDiagnosticSubject && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="diagnostic-dialog-title"
-          onClick={() => setActiveDiagnosticSubject(null)}
-        >
-          <div
-            className="bg-[#141416] border border-[#252f44] rounded-xl max-w-2xl w-full p-6 space-y-6 shadow-2xl my-8"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {diagnosticLoading ? (
-              <div className="py-12 text-center text-sm text-[#8c98ad] flex flex-col items-center gap-3">
-                <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
-                <span>Loading diagnostic assessment for {activeDiagnosticSubject.name}...</span>
-              </div>
-            ) : diagnosticError && !diagnosticResult ? (
-              <div className="space-y-4">
-                <div className="p-4 bg-rose-950/40 border border-rose-800 text-rose-300 rounded-lg text-xs space-y-1">
-                  <div className="font-semibold flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-400" />
-                    <span>Diagnostic Test Notice</span>
-                  </div>
-                  <p>{diagnosticError}</p>
+      {/* Baseline Diagnostic Modal */}
+      <Modal
+        open={Boolean(activeDiagnosticSubject)}
+        onClose={() => setActiveDiagnosticSubject(null)}
+        title={
+          diagnosticResult
+            ? `Diagnostic Report: ${diagnosticResult.subject_name}`
+            : `Baseline Diagnostic: ${activeDiagnosticSubject?.name || ''}`
+        }
+        subtitle="Assess prior knowledge across concepts to personalize your path"
+        maxWidthClass="max-w-2xl"
+      >
+        {diagnosticLoading ? (
+          <div className="py-10 text-center space-y-3 text-sm text-[var(--pn-text-secondary)]">
+            <Loader2 className="w-6 h-6 animate-spin mx-auto text-[#3B82F6]" />
+            <p>Loading diagnostic baseline questions...</p>
+          </div>
+        ) : diagnosticError && !diagnosticResult ? (
+          <div className="p-4 rounded-xl bg-[#FFF0E6] dark:bg-[#38261E] border border-[#E45D5D]/35 text-xs text-[#B91C1C] dark:text-[#FCA5A5] flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{diagnosticError}</span>
+          </div>
+        ) : diagnosticResult ? (
+          <div className="space-y-5">
+            <div className="grid grid-cols-3 gap-3 text-center tabular-nums">
+              <div className="p-3.5 rounded-2xl bg-[var(--pn-sky)] border border-[#3B82F6]/20">
+                <div className="text-2xl font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                  {diagnosticResult.overall_score}%
                 </div>
-                <button
-                  onClick={() => setActiveDiagnosticSubject(null)}
-                  className="px-4 py-2 text-xs font-medium bg-[#1c222e] text-white rounded-md"
+                <div className="text-[11px] text-[var(--pn-text-secondary)]">Baseline Score</div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--pn-peach)] border border-[#E5A13B]/25">
+                <div className="text-2xl font-bold text-[#B45309] dark:text-[#FBBF24]">
+                  {diagnosticResult.weak_concept_count}
+                </div>
+                <div className="text-[11px] text-[var(--pn-text-secondary)]">Needs Attention</div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--pn-mint)] border border-[#16A36A]/25">
+                <div className="text-2xl font-bold text-[#12784E] dark:text-[#4ADE80]">
+                  {diagnosticResult.strong_concept_count}
+                </div>
+                <div className="text-[11px] text-[var(--pn-text-secondary)]">Mastered</div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] text-xs text-[var(--pn-text)]">
+              {diagnosticResult.summary_message}
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {diagnosticResult.concept_breakdown.map((item) => (
+                <div
+                  key={item.concept_id}
+                  className="p-3 rounded-xl bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] flex items-center justify-between gap-3 text-xs"
                 >
-                  Close
-                </button>
-              </div>
-            ) : diagnosticResult ? (
-              /* Diagnostic Result Report */
-              <div className="space-y-6">
-                <div className="border-b border-[#202738] pb-4 flex items-center justify-between">
-                  <div>
-                    <h3 id="diagnostic-dialog-title" className="text-base font-bold text-white">
-                      Diagnostic Baseline Report: {diagnosticResult.subject_name}
-                    </h3>
-                    <p className="text-xs text-[#7f8ba0] mt-0.5">
-                      Prior knowledge evaluated across {diagnosticResult.concept_breakdown.length} concepts.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setActiveDiagnosticSubject(null)}
-                    className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                    aria-label="Close dialog"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-
-                {/* Score Summary Box */}
-                <div className="grid grid-cols-3 gap-3 p-4 bg-[#0a0d13] border border-[#1e2535] rounded-lg text-center">
-                  <div>
-                    <div className="text-2xl font-bold text-white">{diagnosticResult.overall_score}%</div>
-                    <div className="text-[11px] text-[#717e94] uppercase tracking-wider mt-0.5">Baseline Score</div>
-                  </div>
-                  <div>
-                    <div className="text-2xl font-bold text-rose-400">{diagnosticResult.weak_concept_count}</div>
-                    <div className="text-[11px] text-[#717e94] uppercase tracking-wider mt-0.5">Needs Attention</div>
-                  </div>
-                  <div>
-                    <div className="text-2xl font-bold text-emerald-400">{diagnosticResult.strong_concept_count}</div>
-                    <div className="text-[11px] text-[#717e94] uppercase tracking-wider mt-0.5">Mastered Baseline</div>
-                  </div>
-                </div>
-
-                {/* Summary Alert */}
-                <div className="p-3 bg-[#151c28] border border-[#263348] rounded-md text-xs text-[#a9b7cc]">
-                  {diagnosticResult.summary_message}
-                </div>
-
-                {/* Concept Diagnostic Breakdown Table */}
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold text-[#8c98ad] uppercase tracking-wider">Concept Diagnostic Breakdown</h4>
-                  <div className="border border-[#202738] rounded-lg overflow-hidden divide-y divide-[#1e2432] bg-[#0c0f16]">
-                    {diagnosticResult.concept_breakdown.map((item) => (
-                      <div key={item.concept_id} className="p-3 flex items-center justify-between gap-4">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-white">{item.concept_name}</span>
-                            <StatusBadge status={item.status as any} />
-                          </div>
-                          <p className="text-[11px] text-[#758399]">{item.recommendation}</p>
-                        </div>
-
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className="text-xs font-mono text-[#a3b1c6]">{item.score_percentage}%</span>
-                          <button
-                            onClick={() => {
-                              setActiveDiagnosticSubject(null);
-                              onSelectConcept(item.concept_id);
-                            }}
-                            className="px-2.5 py-1 text-xs font-medium bg-[#1a202c] hover:bg-[#232c3d] text-blue-400 border border-[#263145] rounded-md transition-colors"
-                          >
-                            Study
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Footer Action */}
-                <div className="flex items-center justify-between pt-2 border-t border-[#1f2636]">
-                  <button
-                    onClick={() => setActiveDiagnosticSubject(null)}
-                    className="px-3.5 py-1.5 text-xs text-[#8c98ad] hover:text-white"
-                  >
-                    Back to Curriculum
-                  </button>
-
-                  {diagnosticResult.recommended_start_concept_id && (
-                    <button
-                      onClick={() => {
-                        const targetId = diagnosticResult.recommended_start_concept_id!;
-                        setActiveDiagnosticSubject(null);
-                        onSelectConcept(targetId);
-                      }}
-                      className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors flex items-center gap-1.5 shadow-sm"
-                    >
-                      <span>Start with {diagnosticResult.recommended_start_concept_name}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : diagnosticQuestions.length > 0 ? (
-              /* Diagnostic Questions Wizard */
-              <div className="space-y-6">
-                <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-                  <div>
-                    <h3 id="diagnostic-dialog-title" className="text-sm font-bold text-white">
-                      Baseline Diagnostic: {activeDiagnosticSubject.name}
-                    </h3>
-                    <p className="text-[11px] text-[#717e94]">
-                      Question {diagnosticCurrentIndex + 1} of {diagnosticQuestions.length} — Assessing prior knowledge
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setActiveDiagnosticSubject(null)}
-                    className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                    aria-label="Close dialog"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-
-                {/* Progress bar */}
-                <div className="w-full bg-[#181e2b] h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className="bg-amber-500 h-full transition-all duration-300"
-                    style={{
-                      width: `${((diagnosticCurrentIndex + 1) / diagnosticQuestions.length) * 100}%`,
-                    }}
-                  />
-                </div>
-
-                {/* Active Question */}
-                {(() => {
-                  const currentQ = diagnosticQuestions[diagnosticCurrentIndex];
-                  return (
-                    <div className="space-y-4">
-                      <div className="text-xs font-mono text-amber-400/90">
-                        {currentQ.concept_name || 'Concept Assessment'}
-                      </div>
-
-                      <h4 className="text-sm font-semibold text-white leading-relaxed">
-                        {currentQ.question_text}
-                      </h4>
-
-                      <div className="space-y-2 pt-2">
-                        {currentQ.options.map((opt) => {
-                          const isSelected = diagnosticAnswers[currentQ.id] === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => handleSelectDiagnosticOption(currentQ.id, opt.id)}
-                              className={`w-full text-left p-3.5 rounded-lg text-xs transition-colors flex items-start gap-3 border ${
-                                isSelected
-                                  ? 'bg-amber-950/40 border-amber-600 text-amber-100 font-medium'
-                                  : 'bg-[#0D0D0E] border-[#202838] text-[#9eb0cc] hover:bg-[#151a24] hover:text-white'
-                              }`}
-                            >
-                              <span
-                                className={`w-5 h-5 flex items-center justify-center rounded text-[11px] font-bold shrink-0 mt-0.5 ${
-                                  isSelected
-                                    ? 'bg-amber-500 text-black'
-                                    : 'bg-[#181f2c] text-[#738299]'
-                                }`}
-                              >
-                                {opt.id}
-                              </span>
-                              <span className="pt-0.5 leading-snug">{opt.text}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                        {item.concept_name}
+                      </span>
+                      <MasteryBadge status={item.status} />
                     </div>
-                  );
-                })()}
-
-                {/* Diagnostic Wizard Navigation */}
-                <div className="flex items-center justify-between pt-4 border-t border-[#1f2636]">
-                  <button
-                    type="button"
+                    <p className="text-[11px] text-[var(--pn-text-secondary)] mt-0.5">{item.recommendation}</p>
+                  </div>
+                  <SecondaryButton
+                    size="sm"
+                    onClick={() => {
+                      setActiveDiagnosticSubject(null);
+                      onSelectConcept(item.concept_id);
+                    }}
+                  >
+                    Study
+                  </SecondaryButton>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : diagnosticQuestions.length > 0 ? (
+          (() => {
+            const q = diagnosticQuestions[diagnosticCurrentIndex];
+            const isLast = diagnosticCurrentIndex === diagnosticQuestions.length - 1;
+            return (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between text-xs text-[var(--pn-text-secondary)] tabular-nums">
+                  <span className="font-semibold text-[#3B82F6]">{q.concept_name}</span>
+                  <span>
+                    Question {diagnosticCurrentIndex + 1} of {diagnosticQuestions.length}
+                  </span>
+                </div>
+                <h4 className="text-base font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                  {q.question_text}
+                </h4>
+                <div className="space-y-2">
+                  {q.options.map((opt) => {
+                    const selected = diagnosticAnswers[q.id] === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDiagnosticAnswers((p) => ({ ...p, [q.id]: opt.id }))}
+                        className={`w-full text-left p-3.5 rounded-xl border text-xs flex items-center gap-3 ${
+                          selected
+                            ? 'bg-[var(--pn-sky)] border-[#3B82F6] font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9]'
+                            : 'bg-[var(--pn-surface-subtle)] border-[var(--pn-border)] text-[var(--pn-text)]'
+                        }`}
+                      >
+                        <span className="font-bold">{opt.id}.</span>
+                        <span>{opt.text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex justify-between pt-2">
+                  <SecondaryButton
+                    size="sm"
                     disabled={diagnosticCurrentIndex === 0}
                     onClick={() => setDiagnosticCurrentIndex((i) => Math.max(0, i - 1))}
-                    className="px-3 py-1.5 text-xs text-[#8c98ad] hover:text-white disabled:opacity-30"
                   >
-                    ← Previous
-                  </button>
-
-                  {diagnosticCurrentIndex < diagnosticQuestions.length - 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => setDiagnosticCurrentIndex((i) => i + 1)}
-                      className="px-4 py-1.5 text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-black rounded-md transition-colors"
-                    >
-                      Next Question →
-                    </button>
+                    Previous
+                  </SecondaryButton>
+                  {isLast ? (
+                    <PrimaryButton size="sm" loading={diagnosticSubmitting} onClick={handleSubmitDiagnostic}>
+                      Finish Diagnostic
+                    </PrimaryButton>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={diagnosticSubmitting}
-                      onClick={handleSubmitDiagnostic}
-                      className="px-5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-md transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                    <PrimaryButton
+                      size="sm"
+                      onClick={() =>
+                        setDiagnosticCurrentIndex((i) => Math.min(diagnosticQuestions.length - 1, i + 1))
+                      }
                     >
-                      {diagnosticSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>{diagnosticSubmitting ? 'Evaluating Baseline...' : 'Submit Diagnostic'}</span>
-                    </button>
+                      Next
+                    </PrimaryButton>
                   )}
                 </div>
               </div>
-            ) : (
-              <div className="py-8 text-center text-sm text-[#8c98ad] space-y-3">
-                <p>No questions configured for this subject yet.</p>
-                <button
-                  onClick={() => setActiveDiagnosticSubject(null)}
-                  className="px-3.5 py-1.5 text-xs bg-[#1a202c] rounded-md text-white"
-                >
-                  Close
-                </button>
-              </div>
-            )}
+            );
+          })()
+        ) : null}
+      </Modal>
+
+      {/* Authoring Modals */}
+      <Modal open={activeModal === 'subject'} onClose={resetForms} title="Add Subject">
+        <form onSubmit={handleCreateSubject} className="space-y-4">
+          {modalError && <div className="text-xs text-[#E45D5D]">{modalError}</div>}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Subject Name</label>
+            <input required value={subjectName} onChange={(e) => setSubjectName(e.target.value)} className={inputClass} placeholder="e.g., Linear Algebra" />
           </div>
-        </div>
-      )}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Description</label>
+            <textarea rows={2} value={subjectDescription} onChange={(e) => setSubjectDescription(e.target.value)} className={inputClass} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton size="sm" onClick={resetForms}>Cancel</SecondaryButton>
+            <PrimaryButton size="sm" type="submit" loading={modalSubmitting}>Create Subject</PrimaryButton>
+          </div>
+        </form>
+      </Modal>
 
-      {/* --- MODALS --- */}
-
-      {/* 1. AI Generate Curriculum Modal (Groq) */}
-      {activeModal === 'ai_curriculum' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-ai-curriculum-title"
-          onClick={resetForms}
-        >
-          <div
-            className="bg-[#121620] border border-[#252e40] rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-              <div>
-                <h3 id="modal-ai-curriculum-title" className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#2563EB]" />
-                  <span>AI Curriculum Generator (Groq)</span>
-                </h3>
-                <p className="text-[11px] text-[#717d91]">
-                  Instantly drafts topics, concepts, study notes, and MCQs.
-                </p>
-              </div>
-              <button
-                onClick={resetForms}
-                className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <Modal open={activeModal === 'ai_curriculum'} onClose={resetForms} title="Generate Curriculum with AI" subtitle="Creates topics, prerequisite concepts, study guides, and validated MCQs">
+        <form onSubmit={handleAIGenerateCurriculum} className="space-y-4">
+          {modalError && <div className="text-xs text-[#E45D5D]">{modalError}</div>}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Subject Name</label>
+            <input required value={aiSubjectName} onChange={(e) => setAiSubjectName(e.target.value)} className={inputClass} placeholder="e.g., Neural Networks" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Focus / Description</label>
+            <textarea rows={2} value={aiSubjectDesc} onChange={(e) => setAiSubjectDesc(e.target.value)} className={inputClass} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Topics</label>
+              <input type="number" min={1} max={5} value={aiTopicCount} onChange={(e) => setAiTopicCount(Number(e.target.value))} className={inputClass} />
             </div>
-
-            {modalError && (
-              <div className="p-2.5 text-xs bg-rose-950/40 border border-rose-800 text-rose-300 rounded-md">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleAIGenerateCurriculum} className="space-y-4">
-              <div>
-                <label htmlFor="ai-sub-name" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Subject Name *
-                </label>
-                <input
-                  id="ai-sub-name"
-                  type="text"
-                  required
-                  value={aiSubjectName}
-                  onChange={(e) => setAiSubjectName(e.target.value)}
-                  placeholder="e.g. Operating Systems, Distributed Systems, Compiler Design"
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="ai-sub-scope" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Context / Syllabus Scope (optional)
-                </label>
-                <textarea
-                  id="ai-sub-scope"
-                  rows={2}
-                  value={aiSubjectDesc}
-                  onChange={(e) => setAiSubjectDesc(e.target.value)}
-                  placeholder="e.g. Focus on memory hierarchy, virtual memory, process scheduling, and concurrency."
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500 resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="ai-topic-count" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                    Number of Topics
-                  </label>
-                  <select
-                    id="ai-topic-count"
-                    value={aiTopicCount}
-                    onChange={(e) => setAiTopicCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
-                  >
-                    <option value={2}>2 Topics</option>
-                    <option value={3}>3 Topics</option>
-                    <option value={4}>4 Topics</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="ai-concept-count" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                    Concepts per Topic
-                  </label>
-                  <select
-                    id="ai-concept-count"
-                    value={aiConceptCount}
-                    onChange={(e) => setAiConceptCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
-                  >
-                    <option value={2}>2 Concepts</option>
-                    <option value={3}>3 Concepts</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={resetForms}
-                  className="px-3 py-1.5 text-xs font-medium text-[#8c98ad] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting || !aiSubjectName.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white rounded-md transition-colors flex items-center gap-1.5"
-                >
-                  {modalSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{modalSubmitting ? 'Generating with Groq LLM...' : 'Generate Full Curriculum'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 2. AI Generate Concept Modal */}
-      {activeModal === 'ai_concept' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-ai-concept-title"
-          onClick={resetForms}
-        >
-          <div
-            className="bg-[#121620] border border-[#252e40] rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-              <div>
-                <h3 id="modal-ai-concept-title" className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#2563EB]" />
-                  <span>AI Concept Generator (Groq)</span>
-                </h3>
-                <p className="text-[11px] text-[#717d91]">
-                  Generates concept definition, study note, and validated MCQs.
-                </p>
-              </div>
-              <button
-                onClick={resetForms}
-                className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Concepts / Topic</label>
+              <input type="number" min={1} max={4} value={aiConceptCount} onChange={(e) => setAiConceptCount(Number(e.target.value))} className={inputClass} />
             </div>
-
-            {modalError && (
-              <div className="p-2.5 text-xs bg-rose-950/40 border border-rose-800 text-rose-300 rounded-md">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleAIGenerateConcept} className="space-y-4">
-              <div>
-                <label htmlFor="ai-target-topic" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Target Topic
-                </label>
-                <select
-                  id="ai-target-topic"
-                  value={selectedTopicId}
-                  onChange={(e) => setSelectedTopicId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
-                >
-                  {subjects.map((s) =>
-                    s.topics.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {s.name} → {t.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="ai-concept-prompt" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Concept Name / Prompt *
-                </label>
-                <input
-                  id="ai-concept-prompt"
-                  type="text"
-                  required
-                  value={aiConceptHint}
-                  onChange={(e) => setAiConceptHint(e.target.value)}
-                  placeholder="e.g. Page Replacement Algorithms, LRU Cache, Semaphore Mutex"
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={resetForms}
-                  className="px-3 py-1.5 text-xs font-medium text-[#8c98ad] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting || !aiConceptHint.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white rounded-md transition-colors flex items-center gap-1.5"
-                >
-                  {modalSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{modalSubmitting ? 'Generating with Groq...' : 'Generate Concept & MCQs'}</span>
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2">
+            <SecondaryButton size="sm" onClick={resetForms}>Cancel</SecondaryButton>
+            <PrimaryButton size="sm" type="submit" loading={modalSubmitting}>Generate Curriculum</PrimaryButton>
+          </div>
+        </form>
+      </Modal>
 
-      {/* 3. Manual Create Subject Modal */}
-      {activeModal === 'subject' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-subject-title"
-          onClick={resetForms}
-        >
-          <div
-            className="bg-[#121620] border border-[#252e40] rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-              <h3 id="modal-subject-title" className="text-sm font-bold text-white">Create New Subject</h3>
-              <button
-                onClick={resetForms}
-                className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <Modal open={activeModal === 'topic'} onClose={resetForms} title="Add Topic">
+        <form onSubmit={handleCreateTopic} className="space-y-4">
+          {modalError && <div className="text-xs text-[#E45D5D]">{modalError}</div>}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Topic Name</label>
+            <input required value={topicName} onChange={(e) => setTopicName(e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Description</label>
+            <textarea rows={2} value={topicDescription} onChange={(e) => setTopicDescription(e.target.value)} className={inputClass} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton size="sm" onClick={resetForms}>Cancel</SecondaryButton>
+            <PrimaryButton size="sm" type="submit" loading={modalSubmitting}>Add Topic</PrimaryButton>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={activeModal === 'ai_concept'} onClose={resetForms} title="Generate Concept with AI">
+        <form onSubmit={handleAIGenerateConcept} className="space-y-4">
+          {modalError && <div className="text-xs text-[#E45D5D]">{modalError}</div>}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Concept Name or Hint</label>
+            <input required value={aiConceptHint} onChange={(e) => setAiConceptHint(e.target.value)} className={inputClass} placeholder="e.g., Adam Optimizer" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton size="sm" onClick={resetForms}>Cancel</SecondaryButton>
+            <PrimaryButton size="sm" type="submit" loading={modalSubmitting}>Generate Concept</PrimaryButton>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={activeModal === 'concept'} onClose={resetForms} title="Add Concept">
+        <form onSubmit={handleCreateConcept} className="space-y-4">
+          {modalError && <div className="text-xs text-[#E45D5D]">{modalError}</div>}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Concept Name</label>
+            <input required value={conceptName} onChange={(e) => setConceptName(e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Description</label>
+            <input value={conceptDescription} onChange={(e) => setConceptDescription(e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Prerequisite Concept (optional)</label>
+            <select value={conceptPrereqId} onChange={(e) => setConceptPrereqId(e.target.value)} className={inputClass}>
+              <option value="">None</option>
+              {allConcepts.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Initial Markdown Note</label>
+            <textarea rows={3} value={conceptNote} onChange={(e) => setConceptNote(e.target.value)} className={inputClass} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton size="sm" onClick={resetForms}>Cancel</SecondaryButton>
+            <PrimaryButton size="sm" type="submit" loading={modalSubmitting}>Create Concept</PrimaryButton>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={activeModal === 'question'} onClose={resetForms} title="Add Validated MCQ">
+        <form onSubmit={handleCreateQuestion} className="space-y-3">
+          {modalError && <div className="text-xs text-[#E45D5D]">{modalError}</div>}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Question</label>
+            <textarea required rows={2} value={qText} onChange={(e) => setQText(e.target.value)} className={inputClass} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input required placeholder="Option A" value={qOptionA} onChange={(e) => setQOptionA(e.target.value)} className={inputClass} />
+            <input required placeholder="Option B" value={qOptionB} onChange={(e) => setQOptionB(e.target.value)} className={inputClass} />
+            <input required placeholder="Option C" value={qOptionC} onChange={(e) => setQOptionC(e.target.value)} className={inputClass} />
+            <input required placeholder="Option D" value={qOptionD} onChange={(e) => setQOptionD(e.target.value)} className={inputClass} />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Correct Option</label>
+              <select value={qCorrect} onChange={(e) => setQCorrect(e.target.value as 'A' | 'B' | 'C' | 'D')} className={inputClass}>
+                <option value="A">A</option>
+                <option value="B">B</option>
+                <option value="C">C</option>
+                <option value="D">D</option>
+              </select>
             </div>
-
-            {modalError && (
-              <div className="p-2.5 text-xs bg-rose-950/40 border border-rose-800 text-rose-300 rounded-md">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateSubject} className="space-y-4">
-              <div>
-                <label htmlFor="manual-sub-name" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Subject Name *
-                </label>
-                <input
-                  id="manual-sub-name"
-                  type="text"
-                  required
-                  value={subjectName}
-                  onChange={(e) => setSubjectName(e.target.value)}
-                  placeholder="e.g. Distributed Systems"
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="manual-sub-desc" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Description (optional)
-                </label>
-                <textarea
-                  id="manual-sub-desc"
-                  rows={2}
-                  value={subjectDescription}
-                  onChange={(e) => setSubjectDescription(e.target.value)}
-                  placeholder="e.g. Consensus protocols, replication, CAP theorem, and distributed storage."
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={resetForms}
-                  className="px-3 py-1.5 text-xs font-medium text-[#8c98ad] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting || !subjectName.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors"
-                >
-                  {modalSubmitting ? 'Creating...' : 'Create Subject'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 4. Manual Create Topic Modal */}
-      {activeModal === 'topic' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-topic-title"
-          onClick={resetForms}
-        >
-          <div
-            className="bg-[#121620] border border-[#252e40] rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-              <h3 id="modal-topic-title" className="text-sm font-bold text-white">Add Topic to Subject</h3>
-              <button
-                onClick={resetForms}
-                className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Difficulty</label>
+              <select value={qDifficulty} onChange={(e) => setQDifficulty(e.target.value as 'easy' | 'medium' | 'hard')} className={inputClass}>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
             </div>
-
-            {modalError && (
-              <div className="p-2.5 text-xs bg-rose-950/40 border border-rose-800 text-rose-300 rounded-md">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateTopic} className="space-y-4">
-              <div>
-                <label htmlFor="manual-topic-sub" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Target Subject *
-                </label>
-                <select
-                  id="manual-topic-sub"
-                  value={selectedSubjectId}
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                >
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="manual-topic-name" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Topic Name *
-                </label>
-                <input
-                  id="manual-topic-name"
-                  type="text"
-                  required
-                  value={topicName}
-                  onChange={(e) => setTopicName(e.target.value)}
-                  placeholder="e.g. Consensus Algorithms"
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="manual-topic-desc" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Description (optional)
-                </label>
-                <textarea
-                  id="manual-topic-desc"
-                  rows={2}
-                  value={topicDescription}
-                  onChange={(e) => setTopicDescription(e.target.value)}
-                  placeholder="e.g. Paxos, Raft leader election, and log replication."
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={resetForms}
-                  className="px-3 py-1.5 text-xs font-medium text-[#8c98ad] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting || !topicName.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors"
-                >
-                  {modalSubmitting ? 'Adding...' : 'Add Topic'}
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
-
-      {/* 5. Manual Create Concept Modal */}
-      {activeModal === 'concept' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-concept-title"
-          onClick={resetForms}
-        >
-          <div
-            className="bg-[#121620] border border-[#252e40] rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl my-8"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-              <h3 id="modal-concept-title" className="text-sm font-bold text-white">Create New Concept</h3>
-              <button
-                onClick={resetForms}
-                className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {modalError && (
-              <div className="p-2.5 text-xs bg-rose-950/40 border border-rose-800 text-rose-300 rounded-md">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateConcept} className="space-y-4">
-              <div>
-                <label htmlFor="manual-c-name" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Concept Name *
-                </label>
-                <input
-                  id="manual-c-name"
-                  type="text"
-                  required
-                  value={conceptName}
-                  onChange={(e) => setConceptName(e.target.value)}
-                  placeholder="e.g. Raft Leader Election"
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="manual-c-desc" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Description
-                </label>
-                <input
-                  id="manual-c-desc"
-                  type="text"
-                  value={conceptDescription}
-                  onChange={(e) => setConceptDescription(e.target.value)}
-                  placeholder="e.g. Randomized timers, heartbeats, and majority vote quorum."
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="manual-c-prereq" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Prerequisite Concept (optional)
-                </label>
-                <select
-                  id="manual-c-prereq"
-                  value={conceptPrereqId}
-                  onChange={(e) => setConceptPrereqId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">None (Standalone concept)</option>
-                  {allConcepts.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="manual-c-note" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Initial Study Note (Markdown)
-                </label>
-                <textarea
-                  id="manual-c-note"
-                  rows={6}
-                  value={conceptNote}
-                  onChange={(e) => setConceptNote(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#0D0D0E] border border-[#27272A] rounded-md text-[#d6deeb] focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={resetForms}
-                  className="px-3 py-1.5 text-xs font-medium text-[#8c98ad] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting || !conceptName.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors"
-                >
-                  {modalSubmitting ? 'Creating...' : 'Create Concept & Note'}
-                </button>
-              </div>
-            </form>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Explanation</label>
+            <textarea required rows={2} value={qExplanation} onChange={(e) => setQExplanation(e.target.value)} className={inputClass} />
           </div>
-        </div>
-      )}
-
-      {/* 6. Manual Create Question Modal */}
-      {activeModal === 'question' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-question-title"
-          onClick={resetForms}
-        >
-          <div
-            className="bg-[#121620] border border-[#252e40] rounded-xl max-w-xl w-full p-6 space-y-4 shadow-xl my-8"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1f2636]">
-              <div>
-                <h3 id="modal-question-title" className="text-sm font-bold text-white">Add MCQ to Question Pool</h3>
-                <p className="text-[11px] text-[#717d91]">
-                  Strict ExamBuddy pedagogical validator runs on backend before insertion.
-                </p>
-              </div>
-              <button
-                onClick={resetForms}
-                className="p-1 rounded text-[#717d91] hover:text-white text-base"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {modalError && (
-              <div className="p-2.5 text-xs bg-rose-950/40 border border-rose-800 text-rose-300 rounded-md">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateQuestion} className="space-y-4">
-              <div>
-                <label htmlFor="q-target-c" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Target Concept *
-                </label>
-                <select
-                  id="q-target-c"
-                  value={selectedConceptId}
-                  onChange={(e) => setSelectedConceptId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                >
-                  {allConcepts.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="q-prompt-text" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Question Prompt *
-                </label>
-                <textarea
-                  id="q-prompt-text"
-                  rows={2}
-                  required
-                  value={qText}
-                  onChange={(e) => setQText(e.target.value)}
-                  placeholder="e.g. During Raft leader election, what condition must a candidate satisfy to win?"
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <span className="block text-xs font-semibold text-[#8c98ad]">Options (4 distinct choices) *</span>
-                {(['A', 'B', 'C', 'D'] as const).map((letter) => {
-                  const val = letter === 'A' ? qOptionA : letter === 'B' ? qOptionB : letter === 'C' ? qOptionC : qOptionD;
-                  const setVal = letter === 'A' ? setQOptionA : letter === 'B' ? setQOptionB : letter === 'C' ? setQOptionC : setQOptionD;
-                  return (
-                    <div key={letter} className="flex items-center gap-2">
-                      <label htmlFor={`opt-field-${letter}`} className="text-xs font-bold text-[#627087] w-5">
-                        {letter}.
-                      </label>
-                      <input
-                        id={`opt-field-${letter}`}
-                        type="text"
-                        required
-                        value={val}
-                        onChange={(e) => setVal(e.target.value)}
-                        placeholder={`Option ${letter} text`}
-                        className="flex-1 px-3 py-1.5 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="q-correct-opt" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                    Correct Answer *
-                  </label>
-                  <select
-                    id="q-correct-opt"
-                    value={qCorrect}
-                    onChange={(e) => setQCorrect(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 font-bold"
-                  >
-                    <option value="A">Option A</option>
-                    <option value="B">Option B</option>
-                    <option value="C">Option C</option>
-                    <option value="D">Option D</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="q-difficulty-sel" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                    Difficulty
-                  </label>
-                  <select
-                    id="q-difficulty-sel"
-                    value={qDifficulty}
-                    onChange={(e) => setQDifficulty(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="q-expl-text" className="block text-xs font-semibold text-[#8c98ad] mb-1">
-                  Explanation (Rationale) *
-                </label>
-                <textarea
-                  id="q-expl-text"
-                  rows={2}
-                  required
-                  value={qExplanation}
-                  onChange={(e) => setQExplanation(e.target.value)}
-                  placeholder="Explain why the chosen option is correct and why distractors are invalid."
-                  className="w-full px-3 py-2 text-xs bg-[#0D0D0E] border border-[#27272A] rounded-md text-white focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={resetForms}
-                  className="px-3 py-1.5 text-xs font-medium text-[#8c98ad] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting || !qText.trim() || !qExplanation.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors"
-                >
-                  {modalSubmitting ? 'Validating...' : 'Validate & Add Question'}
-                </button>
-              </div>
-            </form>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton size="sm" onClick={resetForms}>Cancel</SecondaryButton>
+            <PrimaryButton size="sm" type="submit" loading={modalSubmitting}>Save Question</PrimaryButton>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 };

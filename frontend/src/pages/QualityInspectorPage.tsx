@@ -1,16 +1,16 @@
-﻿import React, { useState } from 'react';
-import { apiClient } from '../api/client';
-import type { QuestionDetail, AIValidationResult } from '../types';
+import React, { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   FileJson,
-  Loader2,
   Play,
-  Sliders,
   Sparkles,
-  XCircle
+  XCircle,
 } from 'lucide-react';
+import { apiClient } from '../api/client';
+import type { QuestionDetail, AIValidationResult } from '../types';
+import { DashboardCard } from '../components/ui/Cards';
+import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 
 export const QualityInspectorPage: React.FC = () => {
   const [selectedConcept, setSelectedConcept] = useState('ml.optimization.gradient_descent');
@@ -44,11 +44,11 @@ export const QualityInspectorPage: React.FC = () => {
         concept_id: selectedConcept,
         subject: 'Machine Learning',
         topic: 'Optimization',
-        difficulty: difficulty
+        difficulty,
       });
       setGeneratedQuestion(q);
     } catch (err: any) {
-      setGenerateError(err.message || 'Error generating AI question');
+      setGenerateError(err?.message || 'Error generating AI question');
     } finally {
       setGenerating(false);
     }
@@ -63,7 +63,7 @@ export const QualityInspectorPage: React.FC = () => {
     } catch (e: any) {
       setValidationResult({
         is_valid: false,
-        errors: [`JSON Syntax Error: ${e.message}`]
+        errors: [`JSON Syntax Error: ${e.message}`],
       });
     } finally {
       setValidating(false);
@@ -113,7 +113,7 @@ export const QualityInspectorPage: React.FC = () => {
   "concept_id": "ml.optimization.gradient_descent",
   "difficulty": "medium"
 }`);
-    } else if (presetType === 'duplicate_options') {
+    } else {
       setCustomJson(`{
   "question": "What is the gradient vector update direction?",
   "options": [
@@ -131,117 +131,71 @@ export const QualityInspectorPage: React.FC = () => {
   };
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-white tracking-tight">
-          Question Quality & Pedagogical Validator
-        </h1>
-        <p className="text-xs text-[#7f8ba0] mt-1">
-          Internal heuristic engine verifying ExamBuddy bias detection (option length bias, lazy distractors, duplicates).
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Panel 1: Validation Tester */}
-        <div className="p-5 rounded-lg bg-[#141416] border border-[#202738] space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-blue-400" />
-              <span>ExamBuddy Rule Verification</span>
-            </h2>
-            <span className="text-[10px] text-[#556379] font-mono">Pedagogical Guard</span>
-          </div>
-
-          <div className="space-y-1.5">
-            <span className="text-xs text-[#738096]">Load test scenario preset:</span>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => loadPreset('valid')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-[#cfd7e5] transition-colors"
-              >
-                ✓ Valid Question
-              </button>
-              <button
-                type="button"
-                onClick={() => loadPreset('length_anomaly')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-rose-300 transition-colors"
-              >
-                ⚠ Length Anomaly
-              </button>
-              <button
-                type="button"
-                onClick={() => loadPreset('lazy_distractors')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-rose-300 transition-colors"
-              >
-                ⚠ Lazy Distractors
-              </button>
-              <button
-                type="button"
-                onClick={() => loadPreset('duplicate_options')}
-                className="p-2 text-left text-xs bg-[#161a25] hover:bg-[#27272A] border border-[#263146] rounded-md text-rose-300 transition-colors"
-              >
-                ⚠ Duplicate Options
-              </button>
-            </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <DashboardCard
+        title="ExamBuddy Rule Verification"
+        subtitle="Check MCQ payloads for option-length bias, lazy distractors, and duplicates"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <SecondaryButton size="sm" onClick={() => loadPreset('valid')}>
+              Valid Question
+            </SecondaryButton>
+            <SecondaryButton size="sm" onClick={() => loadPreset('length_anomaly')}>
+              Length Anomaly
+            </SecondaryButton>
+            <SecondaryButton size="sm" onClick={() => loadPreset('lazy_distractors')}>
+              Lazy Distractors
+            </SecondaryButton>
+            <SecondaryButton size="sm" onClick={() => loadPreset('duplicate_options')}>
+              Duplicate Options
+            </SecondaryButton>
           </div>
 
           <div>
-            <label htmlFor="custom-json-editor" className="block text-xs font-semibold text-[#8c98ad] mb-1 flex items-center gap-1">
-              <FileJson className="w-3.5 h-3.5 text-blue-400" />
-              <span>Question Payload (JSON)</span>
+            <label htmlFor="custom-json-editor" className="text-xs font-semibold text-[var(--pn-text-secondary)] mb-1 flex items-center gap-1.5">
+              <FileJson className="w-3.5 h-3.5 text-[#3B82F6]" /> Question Payload (JSON)
             </label>
             <textarea
               id="custom-json-editor"
               rows={8}
               value={customJson}
               onChange={(e) => setCustomJson(e.target.value)}
-              className="w-full bg-[#0a0d13] border border-[#222938] rounded-md p-3 font-mono text-xs text-[#a5b4fc] focus:outline-none focus:border-blue-500 resize-none"
+              className="w-full bg-[var(--pn-bg)] border border-[var(--pn-border)] rounded-xl p-3 font-mono text-xs text-[var(--pn-text)] focus:outline-none focus:border-[#3B82F6]"
             />
           </div>
 
-          <button
-            type="button"
+          <PrimaryButton
+            size="sm"
+            className="w-full"
+            loading={validating}
             onClick={handleValidateCustom}
-            disabled={validating}
-            className="w-full py-2.5 bg-[#1b2230] hover:bg-[#252f44] text-xs font-medium text-white border border-[#2b364c] rounded-md transition-colors flex items-center justify-center gap-2"
+            leftIcon={<Play className="w-3.5 h-3.5" />}
           >
-            {validating ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Running pedagogical validator...</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 text-blue-400" />
-                <span>Run Validation Heuristics</span>
-              </>
-            )}
-          </button>
+            Run Validation Heuristics
+          </PrimaryButton>
 
           {validationResult && (
             <div
-              className={`p-3.5 rounded-lg border text-xs space-y-2 ${
+              className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
                 validationResult.is_valid
-                  ? 'bg-emerald-950/40 border-emerald-800/60 text-emerald-300'
-                  : 'bg-rose-950/40 border-rose-800/60 text-rose-300'
+                  ? 'bg-[var(--pn-mint)] border-[#16A36A]/35 text-[#12784E] dark:text-[#4ADE80]'
+                  : 'bg-[#FFF0E6] dark:bg-[#38261E] border-[#E45D5D]/35 text-[#B91C1C] dark:text-[#FCA5A5]'
               }`}
             >
-              <div className="font-semibold flex items-center gap-1.5">
+              <div className="font-bold flex items-center gap-1.5">
                 {validationResult.is_valid ? (
                   <>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    <span>Passed: Clean Pedagogical Structure</span>
+                    <CheckCircle2 className="w-4 h-4" /> Passed: Clean Pedagogical Structure
                   </>
                 ) : (
                   <>
-                    <XCircle className="w-4 h-4 text-rose-400" />
-                    <span>Rejected ({validationResult.errors.length} quality violations detected)</span>
+                    <XCircle className="w-4 h-4" /> Rejected ({validationResult.errors.length} violation(s))
                   </>
                 )}
               </div>
               {!validationResult.is_valid && (
-                <ul className="list-disc list-inside space-y-1 text-rose-200/90 pl-1">
+                <ul className="list-disc list-inside space-y-1 pl-1">
                   {validationResult.errors.map((err, i) => (
                     <li key={i}>{err}</li>
                   ))}
@@ -250,121 +204,99 @@ export const QualityInspectorPage: React.FC = () => {
             </div>
           )}
         </div>
+      </DashboardCard>
 
-        {/* Panel 2: Pipeline Fallback Tester */}
-        <div className="p-5 rounded-lg bg-[#141416] border border-[#202738] space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-[#8e9bb0] uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>AI Generation Pipeline & Fallback</span>
-            </h2>
-            <span className="text-[10px] text-[#556379] font-mono">Groq API</span>
-          </div>
-
-          <div className="space-y-3.5">
-            <div>
-              <label htmlFor="inspector-concept-select" className="block text-xs font-medium text-[#738096] mb-1">
-                Target Concept
-              </label>
-              <select
-                id="inspector-concept-select"
-                value={selectedConcept}
-                onChange={(e) => setSelectedConcept(e.target.value)}
-                className="w-full bg-[#0a0d13] border border-[#222938] rounded-md p-2.5 text-xs text-white focus:outline-none focus:border-blue-500"
-              >
-                <option value="ml.optimization.gradient">Gradient</option>
-                <option value="ml.optimization.learning_rate">Learning Rate</option>
-                <option value="ml.optimization.gradient_descent">Gradient Descent</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#738096] mb-1">Difficulty Level</label>
-              <div className="flex gap-2">
-                {['easy', 'medium', 'hard'].map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setDifficulty(d)}
-                    className={`flex-1 py-1.5 text-xs rounded-md border capitalize font-medium transition-colors ${
-                      difficulty === d
-                        ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
-                        : 'bg-[#151a24] text-[#8c98ad] border-[#252e3e] hover:bg-[#1a212e]'
-                    }`}
-                  >
-                    {d}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleGenerate}
-              disabled={generating}
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white rounded-md transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
+      <DashboardCard
+        title="AI Question Generation & Validator"
+        subtitle="Generate a validated MCQ using the Groq AI pipeline"
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="inspector-concept-select" className="block text-xs font-semibold text-[var(--pn-text-secondary)] mb-1">
+              Target Concept
+            </label>
+            <select
+              id="inspector-concept-select"
+              value={selectedConcept}
+              onChange={(e) => setSelectedConcept(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--pn-bg)] border border-[var(--pn-border)] text-xs text-[var(--pn-text)]"
             >
-              {generating ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Generating & validating via Groq...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-                  <span>Generate Validated MCQ</span>
-                </>
-              )}
-            </button>
-
-            {generateError && (
-              <div className="p-3 bg-rose-950/40 border border-rose-800/80 rounded-md text-xs text-rose-300 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{generateError}</span>
-              </div>
-            )}
+              <option value="ml.optimization.gradient">Gradient &amp; Directional Derivatives</option>
+              <option value="ml.optimization.learning_rate">Learning Rate &amp; Step Size</option>
+              <option value="ml.optimization.gradient_descent">Gradient Descent Algorithm</option>
+            </select>
           </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[var(--pn-text-secondary)] mb-1">
+              Difficulty
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {['easy', 'medium', 'hard'].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDifficulty(d)}
+                  className={`py-2 rounded-xl text-xs font-semibold capitalize border ${
+                    difficulty === d
+                      ? 'bg-[var(--pn-sky)] border-[#3B82F6] text-[#1D4ED8] dark:text-[#7CAEFF]'
+                      : 'bg-[var(--pn-surface-subtle)] border-[var(--pn-border)] text-[var(--pn-text-secondary)]'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <PrimaryButton
+            size="sm"
+            className="w-full"
+            loading={generating}
+            onClick={handleGenerate}
+            leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+          >
+            Generate Validated MCQ
+          </PrimaryButton>
+
+          {generateError && (
+            <div className="p-3 rounded-xl bg-[#FFF0E6] dark:bg-[#38261E] border border-[#E45D5D]/35 text-xs text-[#B91C1C] flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{generateError}</span>
+            </div>
+          )}
 
           {generatedQuestion && (
-            <div className="p-4 bg-[#0a0d13] border border-[#27272A] rounded-lg text-xs space-y-3">
-              <div className="flex items-center justify-between text-[11px] text-[#718096]">
-                <span className="font-semibold text-[#8e9bb0]">Generated Question Preview</span>
-                <span className="px-2 py-0.5 rounded bg-blue-950/60 text-blue-300 border border-blue-800/60 uppercase font-mono text-[10px]">
+            <div className="p-4 rounded-2xl bg-[var(--pn-surface-subtle)] border border-[var(--pn-border)] space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[var(--pn-navy)] dark:text-[#F1F5F9]">Generated Question</span>
+                <span className="px-2 py-0.5 rounded-full bg-[var(--pn-sky)] text-[#3B82F6] uppercase font-semibold text-[10px]">
                   {generatedQuestion.difficulty}
                 </span>
               </div>
-
-              <div className="font-semibold text-white leading-relaxed">
-                {generatedQuestion.question_text}
-              </div>
-
+              <div className="font-semibold text-[var(--pn-text)]">{generatedQuestion.question_text}</div>
               <div className="space-y-1.5">
                 {generatedQuestion.options.map((o) => (
                   <div
                     key={o.id}
-                    className={`p-2 rounded-md flex items-center justify-between ${
+                    className={`p-2 rounded-xl border ${
                       o.id === generatedQuestion.correct_option
-                        ? 'bg-emerald-950/40 text-emerald-300 font-medium border border-emerald-800/50'
-                        : 'text-[#7e8aa0] bg-[#141416]'
+                        ? 'bg-[var(--pn-mint)] border-[#16A36A]/35 font-semibold text-[#12784E] dark:text-[#4ADE80]'
+                        : 'bg-[var(--pn-surface)] border-[var(--pn-border)] text-[var(--pn-text-secondary)]'
                     }`}
                   >
-                    <span>{o.id}. {o.text}</span>
-                    {o.id === generatedQuestion.correct_option && (
-                      <span className="text-[10px] text-emerald-400 uppercase font-bold">
-                        Correct Answer
-                      </span>
-                    )}
+                    {o.id}. {o.text}
                   </div>
                 ))}
               </div>
-
-              <div className="text-[11px] text-[#788599] pt-1 leading-relaxed border-t border-[#1a2130]">
-                <strong className="text-[#a0adc2]">Explanation:</strong> {generatedQuestion.explanation}
+              <div className="text-[11px] text-[var(--pn-text-secondary)] pt-1 border-t border-[var(--pn-border)]">
+                <strong>Explanation: </strong>
+                {generatedQuestion.explanation}
               </div>
             </div>
           )}
         </div>
-      </div>
+      </DashboardCard>
     </div>
   );
 };
