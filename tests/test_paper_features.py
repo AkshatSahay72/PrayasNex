@@ -238,10 +238,8 @@ def test_new_account_dashboard_shows_not_started_not_weak():
 
     dash = client.get(f"/api/students/{uid}/dashboard")
     assert dash.status_code == 200
-    rec = dash.json()["active_recommendation"]
-    assert rec["status"] == "not_started"
-    assert "Start Here:" in rec["title"]
-    assert "below 50%" not in rec["recommendation"]
+    assert dash.json()["total_attempts"] == 0
+    assert dash.json()["active_recommendation"] is None
 
 
 def test_voice_rejects_gibberish_and_offtopic_bullshit():

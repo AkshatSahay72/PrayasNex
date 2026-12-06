@@ -249,6 +249,19 @@ class AdaptiveService:
                 current_score_pct=needs_practice.mastery_score * 100.0
             )
 
+        # If the student has no learning activity yet, return None so UI prompts them to pick a subject/diagnostic
+        has_activity = (
+            db.query(StudentConceptProgress)
+            .filter(
+                StudentConceptProgress.student_id == student_id,
+                StudentConceptProgress.attempts_count > 0,
+            )
+            .first()
+            is not None
+        )
+        if not has_activity:
+            return None
+
         # Pick the next unmastered concept in order (so progression advances dynamically)
         all_concepts = db.query(Concept).order_by(Concept.order_index.asc()).all()
         completed_ids = {
