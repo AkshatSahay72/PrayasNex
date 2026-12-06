@@ -113,8 +113,8 @@ class AuthService:
         if not student:
             raise ValueError("Invalid email or password.")
 
-        # Support demo student login with 'demo1234' if password_hash wasn't set on seed
-        if student.id == "demo-student-1" and not student.password_hash:
+        # Support demo accounts with 'demo1234' if password_hash wasn't set on seed
+        if student.id in ("demo-student-1", "teacher-demo-1") and not student.password_hash:
             if password != "demo1234":
                 raise ValueError("Invalid email or password.")
         elif not cls.verify_password(password, student.password_hash):
