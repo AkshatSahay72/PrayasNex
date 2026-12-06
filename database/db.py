@@ -45,7 +45,10 @@ if DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
 else:
     # PostgreSQL / Neon configuration
-    engine_kwargs["connect_args"] = {"connect_timeout": 10}
+    connect_args = {"connect_timeout": 15}
+    if DATABASE_URL.startswith("postgresql+psycopg://"):
+        connect_args["prepare_threshold"] = None  # Required for Neon PgBouncer pooler
+    engine_kwargs["connect_args"] = connect_args
     engine_kwargs["pool_pre_ping"] = True
     engine_kwargs["pool_recycle"] = 300
     engine_kwargs["pool_size"] = 5
