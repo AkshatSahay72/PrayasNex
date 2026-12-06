@@ -249,13 +249,24 @@ class AdaptiveService:
                 current_score_pct=needs_practice.mastery_score * 100.0
             )
 
-        # Fallback to first available concept in database
-        first_concept = db.query(Concept).order_by(Concept.order_index.asc()).first()
-        if first_concept:
+        # Pick the next unmastered concept in order (so progression advances dynamically)
+        all_concepts = db.query(Concept).order_by(Concept.order_index.asc()).all()
+        completed_ids = {
+            p.concept_id
+            for p in db.query(StudentConceptProgress)
+            .filter(
+                StudentConceptProgress.student_id == student_id,
+                StudentConceptProgress.status == "strong",
+            )
+            .all()
+        }
+        next_unstarted = next((c for c in all_concepts if c.id not in completed_ids), None)
+        target_concept = next_unstarted or (all_concepts[0] if all_concepts else None)
+        if target_concept:
             return cls.generate_recommendation(
                 db,
                 student_id=student_id,
-                concept_id=first_concept.id
+                concept_id=target_concept.id
             )
 
         return None

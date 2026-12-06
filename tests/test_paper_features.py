@@ -242,3 +242,32 @@ def test_new_account_dashboard_shows_not_started_not_weak():
     assert rec["status"] == "not_started"
     assert "Start Here:" in rec["title"]
     assert "below 50%" not in rec["recommendation"]
+
+
+def test_voice_rejects_gibberish_and_offtopic_bullshit():
+    _ensure_seeded()
+    gib_res = client.post(
+        "/api/voice/evaluate",
+        data={
+            "student_id": "demo-student-1",
+            "concept_id": "ml.optimization.gradient_descent",
+            "prompt_text": "Explain gradient descent.",
+            "typed_response": "asdf qwer zxcv hjkl",
+        },
+    )
+    assert gib_res.status_code == 200
+    assert gib_res.json()["academic_score"] == 0.0
+    assert gib_res.json()["communication_score"] <= 0.1
+
+    off_res = client.post(
+        "/api/voice/evaluate",
+        data={
+            "student_id": "demo-student-1",
+            "concept_id": "ml.optimization.gradient_descent",
+            "prompt_text": "Explain gradient descent.",
+            "typed_response": "I really love eating pepperoni pizza and watching movies on Friday nights.",
+        },
+    )
+    assert off_res.status_code == 200
+    assert off_res.json()["academic_score"] == 0.0
+    assert "Off-topic" in off_res.json()["semantic_feedback"]

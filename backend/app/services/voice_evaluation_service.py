@@ -52,24 +52,50 @@ class VoiceEvaluationService:
         return None
 
     @classmethod
+    def _is_gibberish_or_too_short(cls, text: str) -> Optional[str]:
+        """Detects empty, ultra-short, or keyboard-smash/nonsense input."""
+        words = re.findall(r"[A-Za-z]+", text.lower())
+        if len(words) < 4 or len(set(words)) < 3:
+            return "Response is too short to evaluate. Please explain the concept in at least one complete sentence."
+
+        # Check ratio of plausible English-like words (contains a vowel, length <= 20)
+        plausible = [w for w in words if re.search(r"[aeiouy]", w) and len(w) <= 20]
+        if len(plausible) / len(words) < 0.65:
+            return "Unintelligible or non-standard words detected. Please provide a clear explanation."
+
+        # Check excessive repetition (e.g. "test test test test")
+        most_common_freq = max(words.count(w) for w in set(words))
+        if len(words) >= 5 and most_common_freq / len(words) > 0.5:
+            return "Repetitive filler text detected. Please explain the concept in your own words."
+
+        return None
+
+    @classmethod
     def _evaluate_communication(cls, text: str) -> Dict[str, Any]:
         """
         Computes g = [g_grammar, g_syntax, g_vocab, g_fluency, g_clarity, g_organization]
         and collects actionable grammar/fluency errors.
         """
         clean = text.strip()
-        if not clean:
+        invalid_reason = cls._is_gibberish_or_too_short(clean)
+        if not clean or invalid_reason:
             return {
-                "communication_score": 0.0,
+                "communication_score": 0.05 if clean else 0.0,
                 "metrics": {
-                    "grammar": 0.0,
-                    "syntax": 0.0,
-                    "vocab": 0.0,
-                    "fluency": 0.0,
-                    "clarity": 0.0,
-                    "organization": 0.0,
+                    "grammar": 0.05 if clean else 0.0,
+                    "syntax": 0.05 if clean else 0.0,
+                    "vocab": 0.05 if clean else 0.0,
+                    "fluency": 0.05 if clean else 0.0,
+                    "clarity": 0.05 if clean else 0.0,
+                    "organization": 0.05 if clean else 0.0,
                 },
-                "errors": [],
+                "errors": [
+                    {
+                        "category": "insufficient_response",
+                        "detail": invalid_reason or "Empty response.",
+                        "suggestion": "Speak or write at least one complete, on-topic sentence.",
+                    }
+                ] if clean else [],
             }
 
         words = re.findall(r"[A-Za-z']+", clean.lower())
@@ -157,8 +183,11 @@ class VoiceEvaluationService:
         Combines local TF-IDF semantic similarity with key technical term coverage.
         """
         clean = transcript.strip()
+        invalid_reason = cls._is_gibberish_or_too_short(clean)
         if not clean:
             return {"academic_score": 0.0, "feedback": "No intelligible response provided."}
+        if invalid_reason:
+            return {"academic_score": 0.0, "feedback": invalid_reason}
 
         ref = reference_corpus.strip() or concept_name
         # Key technical terms from reference (>= 4 chars, excluding common stopwords)
@@ -178,9 +207,17 @@ class VoiceEvaluationService:
             cos_sim = 0.0
 
         emb_sim = cls._semantic_embedding_similarity(ref, clean)
+
+        # Strict off-topic / nonsense gate: reject unrelated chatter
+        if len(matched_terms) == 0 and cos_sim < 0.08 and (emb_sim is None or emb_sim < 0.58):
+            return {
+                "academic_score": 0.0,
+                "feedback": f"Off-topic response: your explanation does not address '{concept_name}'. Try explaining its definition, intuition, or key terms.",
+            }
+
         if emb_sim is not None:
-            # Blend local sentence embeddings + TF-IDF + term coverage for paraphrased answers
-            semantic_signal = 0.60 * max(0.0, (emb_sim - 0.35) / 0.55) + 0.40 * min(1.0, cos_sim * 1.8)
+            # Calibrated threshold (0.48 baseline) so unrelated sentences don't get free points
+            semantic_signal = 0.60 * max(0.0, (emb_sim - 0.48) / 0.42) + 0.40 * min(1.0, cos_sim * 1.8)
             academic_score = round(max(0.0, min(1.0, 0.65 * min(1.0, semantic_signal) + 0.35 * min(1.0, term_coverage))), 3)
         else:
             academic_score = round(max(0.0, min(1.0, 0.55 * min(1.0, cos_sim * 1.8) + 0.45 * min(1.0, term_coverage))), 3)
