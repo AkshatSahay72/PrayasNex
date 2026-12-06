@@ -223,3 +223,22 @@ def test_spaced_repetition_pre_diag_bottlenecks_and_export():
     exp_csv = client.get("/api/teacher/export-research-logs?format=csv")
     assert exp_csv.status_code == 200
     assert "bkt_mastery" in exp_csv.text
+
+
+def test_new_account_dashboard_shows_not_started_not_weak():
+    _ensure_seeded()
+    import uuid
+    email = f"fresh_{uuid.uuid4().hex[:8]}@example.edu"
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Fresh User", "email": email, "password": "password123", "role": "student"},
+    )
+    assert reg.status_code == 200
+    uid = reg.json()["student"]["id"]
+
+    dash = client.get(f"/api/students/{uid}/dashboard")
+    assert dash.status_code == 200
+    rec = dash.json()["active_recommendation"]
+    assert rec["status"] == "not_started"
+    assert "Start Here:" in rec["title"]
+    assert "below 50%" not in rec["recommendation"]

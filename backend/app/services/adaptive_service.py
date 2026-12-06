@@ -62,8 +62,25 @@ class AdaptiveService:
         note = db.query(Note).filter(Note.concept_id == concept_id).first()
         note_id = note.id if note else None
 
+        # Scenario 0: Brand new / Not Started (no attempts yet)
+        if status == "not_started":
+            return RecommendationItem(
+                student_id=student_id,
+                concept_id=concept.id,
+                concept_name=concept.name,
+                status="not_started",
+                action_type="start_concept",
+                title=f"Start Here: {concept.name}",
+                recommendation=(
+                    f"Welcome! Start by reading the study guide or taking a quick baseline check for '{concept.name}' "
+                    f"so we can personalize your learning path."
+                ),
+                reason="No attempts recorded yet — starting with the foundational concept.",
+                recommended_note_id=note_id
+            )
+
         # Scenario 1: Weak Performance (< 50%)
-        if status in ("weak", "not_started"):
+        if status == "weak":
             # Check if concept has a prerequisite
             if concept.prerequisite_concept_id:
                 prereq = db.query(Concept).filter(Concept.id == concept.prerequisite_concept_id).first()
