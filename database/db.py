@@ -81,6 +81,7 @@ def migrate_schema():
     from sqlalchemy import text
     if DATABASE_URL.startswith("sqlite"):
         sqlite_alters = [
+            "ALTER TABLE subjects ADD COLUMN owner_student_id VARCHAR(128);",
             "ALTER TABLE students ADD COLUMN password_hash VARCHAR(256);",
             "ALTER TABLE students ADD COLUMN role VARCHAR(32) DEFAULT 'student';",
             "ALTER TABLE students ADD COLUMN xp INTEGER DEFAULT 0;",
@@ -115,6 +116,7 @@ def migrate_schema():
             "ALTER TABLE students ADD COLUMN IF NOT EXISTS assigned_teacher_id VARCHAR(128);",
             "ALTER TABLE subjects ALTER COLUMN id TYPE VARCHAR(128);",
             "ALTER TABLE subjects ALTER COLUMN name TYPE VARCHAR(256);",
+            "ALTER TABLE subjects ADD COLUMN IF NOT EXISTS owner_student_id VARCHAR(128);",
             "ALTER TABLE topics ALTER COLUMN id TYPE VARCHAR(256);",
             "ALTER TABLE topics ALTER COLUMN subject_id TYPE VARCHAR(128);",
             "ALTER TABLE topics ALTER COLUMN name TYPE VARCHAR(256);",

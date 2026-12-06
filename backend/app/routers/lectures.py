@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database.db import get_db
-from backend.app.models.schema import Lecture, LectureConceptSegment, Concept
+from backend.app.models.schema import Lecture, LectureConceptSegment, Concept, Topic, Subject
 from backend.app.services.youtube_lecture_service import YouTubeLectureService
 from backend.app.services.intervention_service import InterventionService
 
@@ -59,10 +59,23 @@ def ingest_lecture(req: IngestLectureRequest, db: Session = Depends(get_db)):
 
 
 @router.get("")
-def list_lectures(topic_id: Optional[str] = None, db: Session = Depends(get_db)):
+def list_lectures(
+    topic_id: Optional[str] = None,
+    student_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
     query = db.query(Lecture)
     if topic_id:
         query = query.filter(Lecture.topic_id == topic_id)
+    elif student_id and student_id != "demo-student-1":
+        owned_topic_ids = [
+            t.id
+            for s in db.query(Subject).filter(Subject.owner_student_id == student_id).all()
+            for t in s.topics
+        ]
+        if not owned_topic_ids:
+            return []
+        query = query.filter(Lecture.topic_id.in_(owned_topic_ids))
     lectures = query.all()
     return [_serialize_lecture(db, lec) for lec in lectures]
 

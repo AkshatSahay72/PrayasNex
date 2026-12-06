@@ -37,7 +37,7 @@ export const AssessmentPage: React.FC<AssessmentPageProps> = ({
         setError(null);
         setSelectedAnswers({});
         setCurrentIndex(0);
-        const data = await apiClient.getAssessmentQuestions(conceptId, 5);
+        const data = await apiClient.getAssessmentQuestions(conceptId, 5, studentId);
         if (isMounted) {
           if (data.length === 0) {
             throw new Error(

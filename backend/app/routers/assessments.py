@@ -22,14 +22,17 @@ router = APIRouter(prefix="/api/assessments", tags=["Assessments & Questions"])
 def get_assessment_questions(
     concept_id: str = Query(..., description="The structured concept ID e.g. 'ml.optimization.gradient_descent'"),
     limit: int = Query(5, ge=1, le=10),
+    student_id: Optional[str] = Query(None, description="Optional student ID for fresh weakness-targeted questions"),
     db: Session = Depends(get_db)
 ):
     """
     Returns questions for active assessment with CORRECT ANSWERS AND EXPLANATIONS STRIPPED.
-    Frontend only receives options and question text.
+    Prioritizes unseen/weakness-targeted questions when student_id is provided.
     """
     try:
-        return AssessmentService.get_assessment_questions(db=db, concept_id=concept_id, limit=limit)
+        return AssessmentService.get_assessment_questions(
+            db=db, concept_id=concept_id, limit=limit, student_id=student_id
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

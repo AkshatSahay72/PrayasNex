@@ -73,7 +73,7 @@ export const NotesPage: React.FC<NotesPageProps> = ({ onStartTest, onOpenLecture
 
         const [note, qs] = await Promise.all([
           apiClient.getNote(firstConcept, studentId, false),
-          apiClient.getAssessmentQuestions(firstConcept, 1).catch(() => []),
+          apiClient.getAssessmentQuestions(firstConcept, 1, studentId).catch(() => []),
         ]);
         if (!active) return;
         setConceptNote(note);
@@ -97,7 +97,7 @@ export const NotesPage: React.FC<NotesPageProps> = ({ onStartTest, onOpenLecture
     try {
       const [note, qs] = await Promise.all([
         apiClient.getNote(cid, studentId, false),
-        apiClient.getAssessmentQuestions(cid, 1).catch(() => []),
+        apiClient.getAssessmentQuestions(cid, 1, studentId).catch(() => []),
       ]);
       setConceptNote(note);
       setMicroQuestion(qs[0] || null);

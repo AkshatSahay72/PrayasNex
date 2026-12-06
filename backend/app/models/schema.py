@@ -43,6 +43,7 @@ class Subject(Base):
     name = Column(String(256), nullable=False)
     description = Column(Text, nullable=True)
     icon = Column(String(64), nullable=True, default="BookOpen")
+    owner_student_id = Column(String(128), nullable=True, index=True)  # None = demo/global catalog
 
     topics = relationship("Topic", back_populates="subject", cascade="all, delete-orphan")
 

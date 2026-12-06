@@ -269,3 +269,58 @@ def test_voice_rejects_gibberish_and_offtopic_bullshit():
     assert off_res.status_code == 200
     assert off_res.json()["academic_score"] == 0.0
     assert "Off-topic" in off_res.json()["semantic_feedback"]
+
+
+def test_fresh_user_starts_empty_and_creates_custom_subject():
+    _ensure_seeded()
+    import uuid
+    email = f"custom_{uuid.uuid4().hex[:8]}@example.edu"
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Custom Learner", "email": email, "password": "password123", "role": "student"},
+    )
+    assert reg.status_code == 200
+    uid = reg.json()["student"]["id"]
+
+    # Brand new user should have 0 forced subjects, 0 lectures, 0 graph nodes
+    assert client.get(f"/api/subjects?student_id={uid}").json() == []
+    assert client.get(f"/api/lectures?student_id={uid}").json() == []
+    assert client.get(f"/api/knowledge-graph?student_id={uid}").json()["nodes"] == []
+
+    # User creates their own custom subject
+    created = client.post(
+        "/api/subjects",
+        json={"name": "Organic Chemistry", "description": "Custom path", "student_id": uid},
+    )
+    assert created.status_code == 200
+    user_subjs = client.get(f"/api/subjects?student_id={uid}").json()
+    assert len(user_subjs) == 1
+    assert user_subjs[0]["name"] == "Organic Chemistry"
+
+
+def test_retake_excludes_previously_solved_questions():
+    _ensure_seeded()
+    import uuid
+    uid = f"stu-{uuid.uuid4().hex[:8]}"
+    qs1 = client.get(f"/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=2&student_id={uid}").json()
+    assert len(qs1) == 2
+
+    # Answer qs1[0] correctly (find correct option from DB)
+    from database.db import SessionLocal
+    from backend.app.models.schema import Question
+    db = SessionLocal()
+    q_row = db.query(Question).filter(Question.id == qs1[0]["id"]).first()
+    corr_opt = q_row.correct_option
+    db.close()
+
+    client.post(
+        "/api/assessments/submit",
+        json={
+            "student_id": uid,
+            "concept_id": "ml.optimization.gradient_descent",
+            "answers": [{"question_id": qs1[0]["id"], "selected_option": corr_opt}],
+        },
+    )
+
+    qs2 = client.get(f"/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=2&student_id={uid}").json()
+    assert all(q["id"] != qs1[0]["id"] for q in qs2)

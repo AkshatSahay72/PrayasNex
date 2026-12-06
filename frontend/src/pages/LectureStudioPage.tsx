@@ -107,7 +107,7 @@ export const LectureStudioPage: React.FC<LectureStudioPageProps> = ({
         setLoading(true);
         const [subjs, lecs] = await Promise.all([
           apiClient.getSubjects(STUDENT_ID).catch(() => []),
-          apiClient.getLectures(),
+          apiClient.getLectures(undefined, STUDENT_ID),
         ]);
         if (!active) return;
         setSubjects(subjs);

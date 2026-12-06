@@ -191,6 +191,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
       await apiClient.createSubject({
         name: subjectName.trim(),
         description: subjectDescription.trim() || undefined,
+        student_id: studentId,
       });
       showToast(`Subject "${subjectName.trim()}" created`, { variant: 'success' });
       resetForms();
@@ -213,6 +214,7 @@ export const LearnPage: React.FC<LearnPageProps> = ({
         description: aiSubjectDesc.trim() || undefined,
         num_topics: Number(aiTopicCount) || 3,
         concepts_per_topic: Number(aiConceptCount) || 2,
+        student_id: studentId,
       });
       showToast(`Curriculum "${generated.name}" generated`, { variant: 'success' });
       resetForms();

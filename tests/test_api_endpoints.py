@@ -57,15 +57,24 @@ def test_get_secure_assessment_questions():
 
 
 def test_assessment_submission_flow():
-    # Fetch live questions for Gradient Descent and submit 1/3 correct (33.3% -> weak)
+    # Fetch live shuffled questions for Gradient Descent and submit 1/3 correct (33.3% -> weak)
+    from database.db import SessionLocal
+    from backend.app.models.schema import Question
     qs = client.get("/api/assessments/questions?concept_id=ml.optimization.gradient_descent&limit=5").json()
+    db = SessionLocal()
+    corr_map = {q.id: q.correct_option for q in db.query(Question).filter(Question.id.in_([x["id"] for x in qs])).all()}
+    db.close()
+
+    def wrong_opt(corr: str) -> str:
+        return "A" if corr != "A" else "B"
+
     payload = {
         "student_id": "demo-student-1",
         "concept_id": "ml.optimization.gradient_descent",
         "answers": [
-            {"question_id": qs[0]["id"], "selected_option": "C"},  # Correct
-            {"question_id": qs[1]["id"], "selected_option": "B"},  # Wrong (correct is A)
-            {"question_id": qs[2]["id"], "selected_option": "D"},  # Wrong (correct is B)
+            {"question_id": qs[0]["id"], "selected_option": corr_map[qs[0]["id"]]},
+            {"question_id": qs[1]["id"], "selected_option": wrong_opt(corr_map[qs[1]["id"]])},
+            {"question_id": qs[2]["id"], "selected_option": wrong_opt(corr_map[qs[2]["id"]])},
         ]
     }
     response = client.post("/api/assessments/submit", json=payload)

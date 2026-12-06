@@ -193,6 +193,7 @@ class CreateSubjectRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=128)
     description: Optional[str] = None
     icon: Optional[str] = "BookOpen"
+    student_id: Optional[str] = None
 
 
 class GenerateCurriculumRequest(BaseModel):
@@ -200,6 +201,7 @@ class GenerateCurriculumRequest(BaseModel):
     description: Optional[str] = None
     num_topics: Optional[int] = 3
     concepts_per_topic: Optional[int] = 2
+    student_id: Optional[str] = None
 
 
 class GenerateConceptRequest(BaseModel):

@@ -1,3 +1,4 @@
+import random
 import uuid
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone, timedelta
@@ -35,22 +36,114 @@ class AssessmentService:
         cls,
         db: Session,
         concept_id: str,
-        limit: int = 5
+        limit: int = 5,
+        student_id: Optional[str] = None,
     ) -> List[SecureQuestionResponse]:
         """
-        Fetches questions for a concept and sanitizes them:
-        STRIPS correct_option and explanation to prevent answer leakage in the browser.
+        Fetches questions for a concept and sanitizes them (strips answers/explanations).
+        When student_id is provided:
+        - Excludes questions already answered correctly so retakes stay fresh.
+        - Adapts difficulty and generates fresh weakness-targeted questions if needed.
+        - Randomizes question order.
         """
         concept = db.query(Concept).filter(Concept.id == concept_id).first()
         if not concept:
             raise ValueError(f"Concept '{concept_id}' does not exist.")
 
-        questions = (
+        all_questions = (
             db.query(Question)
             .filter(Question.concept_id == concept_id, Question.is_validated == True)
-            .limit(limit)
             .all()
         )
+
+        correctly_answered_ids = set()
+        target_difficulty = "medium"
+        weakness_objective = None
+
+        if student_id:
+            correctly_answered_ids = {
+                a.question_id
+                for a in db.query(Attempt)
+                .filter(
+                    Attempt.student_id == student_id,
+                    Attempt.concept_id == concept_id,
+                    Attempt.is_correct == True,
+                )
+                .all()
+            }
+
+            prog = (
+                db.query(StudentConceptProgress)
+                .filter(
+                    StudentConceptProgress.student_id == student_id,
+                    StudentConceptProgress.concept_id == concept_id,
+                )
+                .first()
+            )
+            if prog:
+                m = prog.bkt_mastery if prog.bkt_mastery is not None else prog.mastery_score
+                if m < 0.50:
+                    target_difficulty = "easy"
+                elif m >= 0.80:
+                    target_difficulty = "hard"
+
+            recent_mistake = (
+                db.query(MistakeRecord)
+                .filter(
+                    MistakeRecord.student_id == student_id,
+                    MistakeRecord.concept_id == concept_id,
+                    MistakeRecord.resolved == False,
+                )
+                .order_by(MistakeRecord.created_at.desc())
+                .first()
+            )
+            if recent_mistake:
+                weakness_objective = f"Address student misconception: {recent_mistake.diagnostic_feedback[:180]}"
+
+        fresh_pool = [q for q in all_questions if q.id not in correctly_answered_ids]
+
+        # Generate fresh weakness-targeted questions if student already answered existing ones
+        if student_id and len(fresh_pool) < limit:
+            from backend.app.services.ai_service import AIService
+            needed = min(2, limit - len(fresh_pool))
+            subject_name = concept.topic.subject.name if (concept.topic and concept.topic.subject) else "General"
+            topic_name = concept.topic.name if concept.topic else "Core"
+            existing_texts = {q.question_text.strip().lower() for q in all_questions}
+
+            for _ in range(needed):
+                try:
+                    q_detail, is_ai, _ = AIService.generate_question(
+                        concept_id=concept.id,
+                        concept_name=concept.name,
+                        subject=subject_name,
+                        topic=topic_name,
+                        difficulty=target_difficulty,
+                        learning_objective=weakness_objective,
+                    )
+                    if is_ai and q_detail.question_text.strip().lower() not in existing_texts:
+                        new_q = Question(
+                            id=f"q-{uuid.uuid4().hex[:10]}",
+                            concept_id=concept.id,
+                            question_text=q_detail.question_text,
+                            options=[{"id": o.id, "text": o.text} for o in q_detail.options],
+                            correct_option=q_detail.correct_option,
+                            explanation=q_detail.explanation,
+                            difficulty=q_detail.difficulty,
+                            is_ai_generated=True,
+                            is_validated=True,
+                            created_at=datetime.now(timezone.utc),
+                        )
+                        db.add(new_q)
+                        db.commit()
+                        db.refresh(new_q)
+                        fresh_pool.append(new_q)
+                        existing_texts.add(new_q.question_text.strip().lower())
+                except Exception:
+                    pass
+
+        candidates = fresh_pool if fresh_pool else list(all_questions)
+        random.shuffle(candidates)
+        questions = candidates[:limit]
 
         secure_list = []
         for q in questions:

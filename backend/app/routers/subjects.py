@@ -15,10 +15,16 @@ router = APIRouter(prefix="/api/subjects", tags=["Subjects & Topics"])
 @router.get("", response_model=List[SubjectDetail])
 def list_subjects(student_id: Optional[str] = None, db: Session = Depends(get_db)):
     """
-    Returns all curriculum subjects, topics, and concepts,
-    annotated with the student's mastery status if student_id is provided.
+    Returns curriculum subjects, topics, and concepts for the given student.
+    - New users (student_id != 'demo-student-1') see only their own created subjects (fresh start).
+    - Demo user or unauthenticated calls see the demo catalog (owner_student_id IS NULL).
     """
-    subjects = db.query(Subject).all()
+    if student_id and student_id != "demo-student-1":
+        subjects = db.query(Subject).filter(Subject.owner_student_id == student_id).all()
+    else:
+        subjects = db.query(Subject).filter(
+            (Subject.owner_student_id.is_(None)) | (Subject.owner_student_id == "demo-student-1")
+        ).all()
     result = []
 
     for subj in subjects:
@@ -182,7 +188,8 @@ def create_subject(req: CreateSubjectRequest, db: Session = Depends(get_db)):
         id=subject_id,
         name=req.name.strip(),
         description=req.description.strip() if req.description else None,
-        icon=req.icon or "BookOpen"
+        icon=req.icon or "BookOpen",
+        owner_student_id=req.student_id,
     )
     db.add(new_subj)
     db.commit()
@@ -329,13 +336,19 @@ def generate_curriculum_with_ai(
     (Topics, progressive Concepts, Markdown Study Guides, and ExamBuddy validated MCQs).
     """
     try:
-        return AIService.generate_curriculum(
+        detail = AIService.generate_curriculum(
             db=db,
             subject_name=req.subject_name,
             description=req.description,
             num_topics=req.num_topics or 3,
             concepts_per_topic=req.concepts_per_topic or 2
         )
+        if req.student_id:
+            subj_row = db.query(Subject).filter(Subject.id == detail.id).first()
+            if subj_row:
+                subj_row.owner_student_id = req.student_id
+                db.commit()
+        return detail
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to generate curriculum with AI: {str(e)}")
 

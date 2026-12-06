@@ -81,8 +81,10 @@ export const apiClient = {
   },
 
   // Assessments
-  async getAssessmentQuestions(conceptId: string, limit: number = 5): Promise<SecureQuestion[]> {
-    const res = await fetch(`${API_BASE}/assessments/questions?concept_id=${encodeURIComponent(conceptId)}&limit=${limit}`);
+  async getAssessmentQuestions(conceptId: string, limit: number = 5, studentId?: string): Promise<SecureQuestion[]> {
+    const params = new URLSearchParams({ concept_id: conceptId, limit: String(limit) });
+    if (studentId) params.append('student_id', studentId);
+    const res = await fetch(`${API_BASE}/assessments/questions?${params.toString()}`);
     if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch assessment questions'));
     return res.json();
   },
@@ -141,7 +143,7 @@ export const apiClient = {
   },
 
   // Dynamic Curriculum Authoring
-  async createSubject(payload: { name: string; description?: string; icon?: string }): Promise<SubjectDetail> {
+  async createSubject(payload: { name: string; description?: string; icon?: string; student_id?: string }): Promise<SubjectDetail> {
     const res = await fetch(`${API_BASE}/subjects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -199,6 +201,7 @@ export const apiClient = {
     description?: string;
     num_topics?: number;
     concepts_per_topic?: number;
+    student_id?: string;
   }): Promise<SubjectDetail> {
     const res = await fetch(`${API_BASE}/subjects/ai-generate`, {
       method: 'POST',
@@ -273,8 +276,12 @@ export const apiClient = {
     return res.json();
   },
 
-  async getLectures(topicId?: string): Promise<LectureDetail[]> {
-    const url = topicId ? `${API_BASE}/lectures?topic_id=${encodeURIComponent(topicId)}` : `${API_BASE}/lectures`;
+  async getLectures(topicId?: string, studentId?: string): Promise<LectureDetail[]> {
+    const params = new URLSearchParams();
+    if (topicId) params.append('topic_id', topicId);
+    if (studentId) params.append('student_id', studentId);
+    const qs = params.toString();
+    const url = qs ? `${API_BASE}/lectures?${qs}` : `${API_BASE}/lectures`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch lectures'));
     return res.json();

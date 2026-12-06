@@ -1,7 +1,7 @@
 from collections import deque
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
-from backend.app.models.schema import Concept, PrerequisiteEdge, StudentConceptProgress, Topic
+from backend.app.models.schema import Concept, PrerequisiteEdge, StudentConceptProgress, Topic, Subject
 from backend.app.config import settings
 
 
@@ -117,6 +117,15 @@ class KnowledgeGraphService:
             topic_ids = [t.id for t in db.query(Topic).filter(Topic.subject_id == subject_id).all()]
             if topic_ids:
                 concept_query = concept_query.filter(Concept.topic_id.in_(topic_ids))
+        elif student_id and student_id != "demo-student-1":
+            owned_topic_ids = [
+                t.id
+                for s in db.query(Subject).filter(Subject.owner_student_id == student_id).all()
+                for t in s.topics
+            ]
+            if not owned_topic_ids:
+                return {"nodes": [], "edges": []}
+            concept_query = concept_query.filter(Concept.topic_id.in_(owned_topic_ids))
 
         concepts = concept_query.order_by(Concept.order_index.asc()).all()
         concept_ids = {c.id for c in concepts}
