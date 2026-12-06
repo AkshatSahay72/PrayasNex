@@ -60,7 +60,7 @@ export const VoicePracticePage: React.FC<VoicePracticePageProps> = ({
         setPrefs(prefData);
         setHistory(hist);
         if (hist.length > 0) setLatestResult(hist[0]);
-        const firstConcept = subjs[0]?.topics[0]?.concepts[0]?.id || 'ml.optimization.gradient_descent';
+        const firstConcept = subjs[0]?.topics[0]?.concepts[0]?.id || '';
         setSelectedConceptId(firstConcept);
       } finally {
         if (active) setLoading(false);

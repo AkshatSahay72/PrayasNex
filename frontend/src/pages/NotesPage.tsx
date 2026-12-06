@@ -68,16 +68,21 @@ export const NotesPage: React.FC<NotesPageProps> = ({ onStartTest, onOpenLecture
         });
         setExpandedSubjects(initialExpanded);
 
-        const firstConcept = subjs[0]?.topics[0]?.concepts[0]?.id || 'ml.optimization.gradient_descent';
+        const firstConcept = subjs[0]?.topics[0]?.concepts[0]?.id || '';
         setSelectedConceptId(firstConcept);
 
-        const [note, qs] = await Promise.all([
-          apiClient.getNote(firstConcept, studentId, false),
-          apiClient.getAssessmentQuestions(firstConcept, 1, studentId).catch(() => []),
-        ]);
-        if (!active) return;
-        setConceptNote(note);
-        setMicroQuestion(qs[0] || null);
+        if (firstConcept) {
+          const [note, qs] = await Promise.all([
+            apiClient.getNote(firstConcept, studentId, false),
+            apiClient.getAssessmentQuestions(firstConcept, 1, studentId).catch(() => []),
+          ]);
+          if (!active) return;
+          setConceptNote(note);
+          setMicroQuestion(qs[0] || null);
+        } else {
+          setConceptNote(null);
+          setMicroQuestion(null);
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -344,6 +349,15 @@ export const NotesPage: React.FC<NotesPageProps> = ({ onStartTest, onOpenLecture
           <DashboardCard padding="lg" className="min-h-[540px]">
             {noteLoading ? (
               <LoadingSkeleton cards={0} rows={4} />
+            ) : mode === 'concept' && !conceptNote ? (
+              <div className="py-12 text-center space-y-2 max-w-md mx-auto">
+                <h2 className="text-lg font-semibold text-[var(--pn-navy)] dark:text-[#F1F5F9]">
+                  No study notes yet
+                </h2>
+                <p className="text-sm text-[var(--pn-text-secondary)]">
+                  Create your own custom subject and concepts in My Learning to generate study guides and quick checks here.
+                </p>
+              </div>
             ) : (
               <div className="max-w-[68ch] space-y-6">
                 {mode === 'concept' && conceptNote && (
